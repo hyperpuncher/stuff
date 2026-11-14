@@ -36,6 +36,10 @@ test: _dirs
 bench-sizes: _dirs
 	SDL_VIDEODRIVER=dummy SDL_RENDER_DRIVER=software odin test . -o:speed -out:build/stuff-size-bench -define:ODIN_TEST_THREADS=1 -define:SIZE_BENCH=true -define:ODIN_TEST_NAMES=main.directory_size_benchmark
 
+# time folder loads and frames over a 20,000-entry fixture.
+bench-ui: _dirs
+	SDL_VIDEODRIVER=offscreen SDL_RENDER_DRIVER=opengl odin test . -o:speed -out:build/stuff-ui-bench -define:ODIN_TEST_THREADS=1 -define:UI_BENCH=true -define:ODIN_TEST_NAMES=main.ui_benchmark
+
 # exercise real drag negotiation in a private headless Wayland compositor (labwc).
 test-drag: _dirs
 	odin test . -out:build/stuff-drag-tests -define:ODIN_TEST_THREADS=1 -define:NATIVE_WAYLAND_TESTS=true -define:ODIN_TEST_NAMES=main.native_wayland_file_drag

@@ -197,6 +197,8 @@ verify_label_lines :: proc(t: ^testing.T, font: ^ttf.Font) {
 }
 
 verify_rounded_corners :: proc(t: ^testing.T, renderer: ^sdl.Renderer) {
+	// paint sets this mode before it draws any rounded rectangle.
+	sdl_check(sdl.SetRenderDrawBlendMode(renderer, sdl.BLENDMODE_BLEND))
 	for corners in ([?]clay.CornerRadius{clay.CornerRadiusAll(2), clay.CornerRadiusAll(8), {topLeft = 5, bottomLeft = 5, topRight = 2, bottomRight = 2}, clay.CornerRadiusAll(15)}) {
 		for offset in ([?]f32{0, 0.25, 0.5, 0.75}) {
 			sdl_check(sdl.SetRenderDrawColor(renderer, 0, 0, 0, 255))

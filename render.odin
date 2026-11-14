@@ -301,12 +301,41 @@ painter_destroy :: proc(p: ^Painter) {
 	for texture in p.large_icons {if texture != nil {sdl.DestroyTexture(texture)}}
 	for text in p.slots {ttf.DestroyText(text)}
 	delete(p.slots)
+	text_widths_destroy()
+}
+
+// Shaping dominates label fitting, and rows repeat the same labels every frame.
+// The cache follows one font; a size change bumps its generation.
+Text_Widths :: struct {
+	font:       ^ttf.Font,
+	generation: u32,
+	widths:     map[string]i32, // Owned keys.
+}
+text_widths: Text_Widths
+
+text_widths_clear :: proc() {
+	for key in text_widths.widths {delete(key)}
+	clear(&text_widths.widths)
+}
+
+text_widths_destroy :: proc() {
+	text_widths_clear()
+	delete(text_widths.widths)
+	text_widths = {}
 }
 
 text_width :: proc(font: ^ttf.Font, value: string) -> i32 {
 	if value == "" {return 0}
+	generation := ttf.GetFontGeneration(font)
+	if text_widths.font != font || text_widths.generation != generation {
+		text_widths_clear()
+		text_widths.font, text_widths.generation = font, generation
+	}
+	if width, ok := text_widths.widths[value]; ok {return width}
 	width, height: c.int
 	sdl_check(ttf.GetStringSize(font, raw_data(value), uint(len(value)), &width, &height))
+	if len(text_widths.widths) >= 8192 {text_widths_clear()}
+	text_widths.widths[strings.clone(value)] = width
 	return width
 }
 
@@ -336,6 +365,34 @@ label_minimum_suffix :: proc(
 		if boundary == len(value) - len(extension) {return len(boundaries) - 1 - i}
 	}
 	return 0
+}
+
+// The longest temporary candidate with an ellipsis at its center that fits one
+// line, or two lines when lines is set. Returns "" when no candidate fits.
+label_center_fit :: proc(
+	font: ^ttf.Font,
+	value: string,
+	width: i32,
+	ellipsis: string,
+	lines: bool,
+) -> (
+	result: string,
+) {
+	boundaries := label_boundaries(value)
+	minimum_suffix := label_minimum_suffix(font, value, boundaries[:], width, ellipsis)
+	low, high := 0, len(boundaries) - 2
+	for low <= high {
+		kept := low + (high - low) / 2
+		candidate := label_center(value, boundaries[:], kept, minimum_suffix, ellipsis)
+		fits: bool
+		if lines {
+			_, _, fits = split_label_lines(font, candidate, width)
+		} else {
+			fits = text_width(font, candidate) <= width
+		}
+		if fits {result, low = candidate, kept + 1} else {high = kept - 1}
+	}
+	return
 }
 
 label_center :: proc(
@@ -394,23 +451,8 @@ fit_label :: proc(font: ^ttf.Font, value: string, max_width: f32, middle := fals
 	if width < ellipsis_width {return ""}
 	if width == ellipsis_width {return ellipsis}
 	if middle {
-		boundaries := label_boundaries(value)
-		count := len(boundaries) - 1
-		minimum_suffix := label_minimum_suffix(font, value, boundaries[:], width, ellipsis)
-		// Find how many complete graphemes fit, balanced around the ellipsis.
-		low, high := 0, count - 1
-		result := ellipsis
-		for low <= high {
-			kept := low + (high - low) / 2
-			candidate := label_center(value, boundaries[:], kept, minimum_suffix, ellipsis)
-			if text_width(font, candidate) <= width {
-				result = candidate
-				low = kept + 1
-			} else {
-				high = kept - 1
-			}
-		}
-		return result
+		fitted := label_center_fit(font, value, width, ellipsis, lines = false)
+		return fitted == "" ? ellipsis : fitted
 	}
 	measured_width: c.int
 	measured_length: c.size_t
@@ -451,23 +493,9 @@ fit_label_lines :: proc(font: ^ttf.Font, value: string, max_width: f32) -> Label
 	ellipsis_width := text_width(font, ellipsis)
 	if width < ellipsis_width {return {}}
 	if width == ellipsis_width {return {ellipsis, "", 1}}
-	boundaries := label_boundaries(value)
-	count := len(boundaries) - 1
-	minimum_suffix := label_minimum_suffix(font, value, boundaries[:], width, ellipsis)
-	low, high := 0, count - 1
-	result: Label_Lines
-	for low <= high {
-		kept := low + (high - low) / 2
-		candidate := label_center(value, boundaries[:], kept, minimum_suffix, ellipsis)
-		if first, second, ok := split_label_lines(font, candidate, width); ok {
-			result = {first, second, 2}
-			low = kept + 1
-		} else {
-			high = kept - 1
-		}
-	}
-	if result.count == 0 {return {ellipsis, "", 1}}
-	return result
+	fitted := label_center_fit(font, value, width, ellipsis, lines = true)
+	if first, second, ok := split_label_lines(font, fitted, width); ok {return {first, second, 2}}
+	return {ellipsis, "", 1}
 }
 
 measure_text :: proc "c" (
@@ -555,10 +583,7 @@ paint_rounded_rectangle :: proc(
 		triangles := [9]i32{0, a, b, a, a + POINTS, b + POINTS, a, b + POINTS, b}
 		copy(indices[i * 9:][:9], triangles[:])
 	}
-	previous: sdl.BlendMode
-	sdl_check(sdl.GetRenderDrawBlendMode(renderer, &previous))
-	sdl_check(sdl.SetRenderDrawBlendMode(renderer, sdl.BLENDMODE_BLEND))
-	defer sdl_check(sdl.SetRenderDrawBlendMode(renderer, previous))
+	// Geometry blends by its vertex colors; paint already set BLENDMODE_BLEND.
 	sdl_check(
 		sdl.RenderGeometry(
 			renderer,
@@ -627,7 +652,8 @@ paint :: proc(p: ^Painter, commands: clay.ClayArray(clay.RenderCommand), width, 
 				text := ttf.CreateText(p.engine, p.font, raw_data(value), uint(len(value)))
 				assert(text != nil, string(sdl.GetError()))
 				append(&p.slots, text)
-			} else {
+			} else if string(cast(cstring)p.slots[used].text) != value {
+				// Unchanged slots keep their shaped layout between frames.
 				sdl_check(ttf.SetTextString(p.slots[used], raw_data(value), uint(len(value))))
 			}
 			color := data.textColor
