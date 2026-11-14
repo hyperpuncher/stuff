@@ -53,8 +53,6 @@ foreign archive_lib {
 	archive_write_set_filter_option :: proc(a: ^Archive_Handle, module, option, value: cstring) -> c.int ---
 	archive_write_set_bytes_in_last_block :: proc(a: ^Archive_Handle, size: c.int) -> c.int ---
 	archive_write_open2 :: proc(a: ^Archive_Handle, data: rawptr, open: Archive_IO_Callback, write: Archive_Write_Callback, close, free: Archive_IO_Callback) -> c.int ---
-	archive_write_open_memory :: proc(a: ^Archive_Handle, data: rawptr, size: uintptr, used: ^uintptr) -> c.int ---
-	archive_write_set_passphrase :: proc(a: ^Archive_Handle, password: cstring) -> c.int ---
 	archive_write_header :: proc(a: ^Archive_Handle, entry: ^Archive_Entry) -> c.int ---
 	archive_write_data :: proc(a: ^Archive_Handle, data: rawptr, size: uintptr) -> int ---
 	archive_write_finish_entry :: proc(a: ^Archive_Handle) -> c.int ---
@@ -79,5 +77,4 @@ foreign archive_lib {
 	archive_entry_set_size :: proc(entry: ^Archive_Entry, size: i64) ---
 	archive_entry_set_mtime :: proc(entry: ^Archive_Entry, seconds: i64, nanos: c.long) ---
 	archive_entry_set_symlink :: proc(entry: ^Archive_Entry, link: cstring) ---
-	archive_entry_set_hardlink :: proc(entry: ^Archive_Entry, link: cstring) ---
 }

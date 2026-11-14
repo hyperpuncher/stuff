@@ -19,9 +19,6 @@ Drag_Source :: struct {
 	stop, done:             bool, // Atomic. Main joins before freeing the snapshot.
 }
 
-drag_source_target :: proc "c" (data: rawptr, source: ^WL_Object, mime: cstring) {}
-drag_source_action :: proc "c" (data: rawptr, source: ^WL_Object, action: u32) {}
-drag_source_performed :: proc "c" (data: rawptr, source: ^WL_Object) {}
 drag_source_done :: proc "c" (data: rawptr, source: ^WL_Object) {
 	state := cast(^Drag_Source)data
 	sync.atomic_store(&state.stop, true)
@@ -35,12 +32,12 @@ drag_source_send :: proc "c" (data: rawptr, object: ^WL_Object, mime: cstring, f
 	_ = drag_io_start(&source.jobs, linux.Fd(fd), source.payload)
 }
 DRAG_SOURCE_LISTENER := [6]rawptr {
-	rawptr(drag_source_target),
+	rawptr(wl_ignore),
 	rawptr(drag_source_send),
 	rawptr(drag_source_done),
-	rawptr(drag_source_performed),
+	rawptr(wl_ignore),
 	rawptr(drag_source_done),
-	rawptr(drag_source_action),
+	rawptr(wl_ignore),
 }
 
 drag_source_begin :: proc(d: ^File_Drag) -> ^Drag_Source {

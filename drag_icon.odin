@@ -6,15 +6,9 @@ import sdl "vendor:sdl3"
 
 // The drag icon is a separate core Wayland surface, not another SDL window.
 // Its pixels use the existing embedded Lucide icons and current theme color.
-drag_shm_format :: proc "c" (data: rawptr, shm: ^WL_Object, format: u32) {}
-drag_icon_surface_event :: proc "c" (data: rawptr, surface, output: ^WL_Object) {}
-drag_icon_buffer_release :: proc "c" (data: rawptr, buffer: ^WL_Object) {}
-DRAG_SHM_LISTENER := [1]rawptr{rawptr(drag_shm_format)}
-DRAG_ICON_SURFACE_LISTENER := [2]rawptr {
-	rawptr(drag_icon_surface_event),
-	rawptr(drag_icon_surface_event),
-}
-DRAG_ICON_BUFFER_LISTENER := [1]rawptr{rawptr(drag_icon_buffer_release)}
+DRAG_SHM_LISTENER := [1]rawptr{rawptr(wl_ignore)}
+DRAG_ICON_SURFACE_LISTENER := [2]rawptr{rawptr(wl_ignore), rawptr(wl_ignore)}
+DRAG_ICON_BUFFER_LISTENER := [1]rawptr{rawptr(wl_ignore)}
 
 drag_icon_create :: proc(d: ^File_Drag) {
 	if d.compositor == nil || d.shm == nil {return}

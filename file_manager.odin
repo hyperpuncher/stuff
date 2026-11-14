@@ -46,12 +46,12 @@ file_manager_start :: proc(bus: ^Bus) -> ^File_Manager {
 	defer if !ok {file_manager_destroy(manager)}
 	dbus_connection_set_exit_on_disconnect(bus, 0)
 	if dbus_bus_request_name(bus, FILE_MANAGER_NAME, 4, nil) != 1 {return nil}
-	fd, err := linux.eventfd(0, {.CLOEXEC, .NONBLOCK})
-	if err != .NONE {return nil}
+	fd, opened := wake_open()
+	if !opened {return nil}
 	manager.stop_fd = fd
-	event := sdl.RegisterEvents(1)
-	if event == 0 {return nil}
-	manager.event = sdl.EventType(event)
+	event, registered := ui_event()
+	if !registered {return nil}
+	manager.event = event
 	manager.worker = thread.create_and_start_with_poly_data(
 		manager,
 		file_manager_worker,
@@ -64,14 +64,7 @@ file_manager_start :: proc(bus: ^Bus) -> ^File_Manager {
 
 file_manager_destroy :: proc(manager: ^File_Manager) {
 	if manager == nil {return}
-	if manager.worker != nil {
-		value: u64 = 1
-		for {
-			_, err := linux.write(manager.stop_fd, mem.ptr_to_bytes(&value))
-			if err != .EINTR {break}
-		}
-		thread.destroy(manager.worker)
-	}
+	if manager.worker != nil {wake_fd(manager.stop_fd); thread.destroy(manager.worker)}
 	for request in manager.requests {file_paths_destroy(request.paths)}
 	delete(manager.requests)
 	if manager.stop_fd >= 0 {linux.close(manager.stop_fd)}

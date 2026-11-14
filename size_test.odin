@@ -440,6 +440,12 @@ directory_size_child_results_respect_cache_limit_and_explicit_refreshes :: proc(
 	testing.expect_value(t, b.sizes["/cached/0"].bytes, i64(7))
 }
 
+size_cache_clear :: proc(b: ^Browser) {
+	size_cancel(b)
+	for path in b.sizes {delete(path)}
+	clear(&b.sizes)
+}
+
 size_test_request :: proc(s: ^Size_Service, path: string) {
 	sync.mutex_lock(&s.mutex)
 	append(&s.queue, Size_Request{path = strings.clone(path)})

@@ -44,7 +44,7 @@ Watch_Service :: struct {
 	allocator:                                               mem.Allocator,
 	worker:                                                  ^thread.Thread,
 	fd:                                                      linux.Fd,
-	wake:                                                    [2]linux.Fd,
+	wake:                                                    linux.Fd,
 	event:                                                   sdl.EventType,
 	directories:                                             map[linux.Wd]Watch_Directory,
 	paths:                                                   map[string]linux.Wd, // Keys borrow directories' owned paths.
@@ -65,21 +65,21 @@ watch_result_destroy :: proc(result: ^Watch_Result) {
 }
 
 watch_wake :: proc(w: ^Watch_Service) {
-	wake_fd(w.wake[1])
+	wake_fd(w.wake)
 }
 
 watch_start :: proc() -> ^Watch_Service {
+	event, registered := ui_event()
+	if !registered {return nil}
 	fd, err := linux.inotify_init1({.NONBLOCK, .CLOEXEC})
 	if err != .NONE {return nil}
-	fds: [2]linux.Fd
-	if linux.pipe2(&fds, {.NONBLOCK, .CLOEXEC}) != .NONE {linux.close(fd); return nil}
-	event := sdl.RegisterEvents(1)
-	if event == 0 {linux.close(fd); linux.close(fds[0]); linux.close(fds[1]); return nil}
+	wake, opened := wake_open()
+	if !opened {linux.close(fd); return nil}
 	w := new(Watch_Service)
-	w.fd, w.wake, w.event, w.allocator = fd, fds, sdl.EventType(event), context.allocator
+	w.fd, w.wake, w.event, w.allocator = fd, wake, event, context.allocator
 	w.worker = thread.create_and_start_with_poly_data(w, watch_worker, name = "stuff-watch")
 	if w.worker == nil {
-		linux.close(fd); linux.close(fds[0]); linux.close(fds[1]); free(w)
+		linux.close(fd); linux.close(wake); free(w)
 		return nil
 	}
 	return w
@@ -99,7 +99,7 @@ watch_destroy :: proc(w: ^Watch_Service) {
 	delete(w.trash_roots)
 	delete(w.active)
 	watch_result_destroy(w.pending)
-	linux.close(w.fd); linux.close(w.wake[0]); linux.close(w.wake[1])
+	linux.close(w.fd); linux.close(w.wake)
 	free(w)
 }
 
@@ -368,7 +368,7 @@ watch_worker :: proc(w: ^Watch_Service) {
 			due = 0
 		}
 		free_all(context.temp_allocator)
-		fds := [2]linux.Poll_Fd{{fd = w.wake[0], events = {.IN}}, {fd = w.fd, events = {.IN}}}
+		fds := [2]linux.Poll_Fd{{fd = w.wake, events = {.IN}}, {fd = w.fd, events = {.IN}}}
 		wait: linux.Time_Spec
 		timeout: ^linux.Time_Spec
 		if due != 0 {
@@ -379,6 +379,6 @@ watch_worker :: proc(w: ^Watch_Service) {
 		_, err := linux.ppoll(fds[:], timeout, nil)
 		if err == .EINTR {continue}
 		if err != .NONE {return}
-		if .IN in fds[0].revents {wake_drain(w.wake[0])}
+		if .IN in fds[0].revents {wake_drain(w.wake)}
 	}
 }

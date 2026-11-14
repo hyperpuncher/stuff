@@ -41,6 +41,10 @@ foreign wayland_lib {
 	wl_display_dispatch_queue_timeout :: proc(display, queue: ^WL_Object, timeout: ^linux.Time_Spec) -> c.int ---
 }
 
+// Fills listener slots for events this client does not use. The C ABI lets a
+// callee ignore every argument, so one empty procedure serves each signature.
+wl_ignore :: proc "c" () {}
+
 wl_registry_new :: proc(display: ^WL_Object) -> ^WL_Object {
 	return wl_proxy_marshal_flags(display, 1, &wl_registry_interface, 1, 0, rawptr(nil))
 }

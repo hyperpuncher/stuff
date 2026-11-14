@@ -4,27 +4,36 @@ import "core:fmt"
 import linux "core:sys/linux"
 import sdl "vendor:sdl3"
 
-// Wake a worker-polled pipe without losing a signal to EINTR.
+// One nonblocking eventfd wakes a worker's ppoll. Writes add up, one read clears.
+wake_open :: proc() -> (linux.Fd, bool) {
+	fd, err := linux.eventfd(0, {.CLOEXEC, .NONBLOCK})
+	return fd, err == .NONE
+}
+
+// Wake a worker without losing a signal to EINTR.
 wake_fd :: proc(fd: linux.Fd) {
-	byte := [1]u8{1}
+	value := u64(1)
 	for {
-		_, err := linux.write(fd, byte[:])
+		_, err := linux.write(fd, (cast([^]u8)&value)[:8])
 		if err != .EINTR {break}
 	}
 }
 
-// Empty a nonblocking wake pipe after a signal, before waiting again.
+// Clear the counter after a wake, before waiting again.
 wake_drain :: proc(fd: linux.Fd) {
-	buffer: [256]u8
-	for {
-		n, err := linux.read(fd, buffer[:])
-		if err != .NONE || n == 0 {break}
-	}
+	value: [8]u8
+	_, _ = linux.read(fd, value[:])
 }
 
 // A ppoll wait built from a millisecond deadline; zero returns immediately.
 poll_timeout :: proc(ms: u64) -> linux.Time_Spec {
 	return {time_sec = uint(ms / 1000), time_nsec = uint(ms % 1000) * 1_000_000}
+}
+
+// A registered SDL event for one service, or false when SDL has none left.
+ui_event :: proc() -> (sdl.EventType, bool) {
+	event := sdl.RegisterEvents(1)
+	return sdl.EventType(event), event != 0
 }
 
 // Wake the UI through SDL. Services use one registered event each.

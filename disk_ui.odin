@@ -1,22 +1,8 @@
 package main
 
-import "core:fmt"
 import "core:os"
 import "core:strings"
-import "core:sync"
 import clay "vendor/clay"
-
-path_contains :: proc(parent, path: string) -> bool {
-	if path == TRASH_PATH {return parent == TRASH_PATH}
-	return(
-		parent != "" &&
-		(path == parent ||
-				parent == "/" ||
-				(len(path) > len(parent) &&
-						strings.has_prefix(path, parent) &&
-						path[len(parent)] == '/')) \
-	)
-}
 
 place_destroy :: proc(place: Place) {
 	delete(place.path)
@@ -103,73 +89,6 @@ place_open :: proc(b: ^Browser, index: int, unmount := false) -> os.Error {
 	b.pending_disk = op
 	storage_submit(b.storage, op)
 	return nil
-}
-
-storage_apply :: proc(b: ^Browser, result: Storage_Result) -> bool {
-	switch result.kind {
-	case .Watch_Reset:
-		watch_refresh(b.watch, reset = true)
-		return false
-	case .Progress:
-		for &job in b.transfers {
-			if job.op != result.files || sync.atomic_load(&job.op.cancel) {continue}
-			changed :=
-				job.progress.phase != result.progress.phase ||
-				file_progress_percent(job.progress) != file_progress_percent(result.progress)
-			job.progress = result.progress
-			return changed
-		}
-		return false
-	case .Files:
-		return file_operation_apply(b, result.files)
-	case .Space:
-		if result.path != b.path || result.space == b.space {return false}
-		b.space = result.space
-	case .Disks:
-		if result.error != "" {browser_message(b, result.error); return true}
-		lost := false
-		for place in b.places.entries {
-			if place.device == "" || !path_contains(place.path, b.path) {continue}
-			found := false
-			for disk in result.disks {
-				if disk.device == place.device && disk.path == place.path {found = true; break}
-			}
-			if !found {lost = true; break}
-		}
-		changed := places_disks(&b.places, result.disks[:])
-		if lost {
-			if err := browser_navigate(b, "/");
-			   err != nil {browser_message(b, fmt.tprintf("cannot read folder: %v", err))}
-		}
-		return changed || lost
-	case .Operation:
-		op := result.op
-		if op != b.pending_disk {return false}
-		b.pending_disk = nil
-		if op.error != "" {
-			verb := op.unmount ? "unmount" : "mount"
-			browser_message(b, fmt.tprintf("cannot %s %s: %s", verb, op.device, op.error))
-		} else if b.path == op.origin {
-			target := op.mountpoint
-			if op.unmount {target = "/"}
-			if !op.unmount || path_contains(op.mountpoint, b.path) {
-				if err := browser_navigate(b, target);
-				   err != nil {browser_message(b, fmt.tprintf("cannot read folder: %v", err))}
-			}
-		}
-	}
-	return true
-}
-
-storage_poll :: proc(b: ^Browser) -> (changed: bool) {
-	if b.storage == nil {return}
-	results := storage_take(b.storage)
-	defer delete(results)
-	for result in results {
-		changed = storage_apply(b, result) || changed
-		storage_result_destroy(result)
-	}
-	return
 }
 
 place_unmount_id :: proc(index: int) -> clay.ElementId {return clay.ID("unmount", u32(index))}

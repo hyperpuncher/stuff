@@ -50,13 +50,7 @@ drag_offer_find :: proc(d: ^File_Drag, object: ^WL_Object) -> ^Drag_Offer {
 
 // start_drag requires a data device. It also gets incoming offers, but only
 // SDL negotiates and reads them. Keep dropped offers until SDL has finished.
-drag_offer_mime :: proc "c" (data: rawptr, object: ^WL_Object, mime: cstring) {}
-drag_offer_actions :: proc "c" (data: rawptr, object: ^WL_Object, actions: u32) {}
-DRAG_OFFER_LISTENER := [3]rawptr {
-	rawptr(drag_offer_mime),
-	rawptr(drag_offer_actions),
-	rawptr(drag_offer_actions),
-}
+DRAG_OFFER_LISTENER := [3]rawptr{rawptr(wl_ignore), rawptr(wl_ignore), rawptr(wl_ignore)}
 
 drag_offer_new :: proc "c" (data: rawptr, device, object: ^WL_Object) {
 	context = drag_ctx(data)
@@ -87,7 +81,6 @@ drag_leave :: proc "c" (data: rawptr, device: ^WL_Object) {
 	d.current = nil
 }
 
-drag_motion :: proc "c" (data: rawptr, device: ^WL_Object, time: u32, x, y: i32) {}
 drag_drop :: proc "c" (data: rawptr, device: ^WL_Object) {
 	d := cast(^File_Drag)data
 	if d.current != nil {d.current.dropped = true}
@@ -102,7 +95,7 @@ DRAG_DEVICE_LISTENER := [6]rawptr {
 	rawptr(drag_offer_new),
 	rawptr(drag_enter),
 	rawptr(drag_leave),
-	rawptr(drag_motion),
+	rawptr(wl_ignore),
 	rawptr(drag_drop),
 	rawptr(drag_selection),
 }
@@ -120,7 +113,6 @@ drag_pointer_leave :: proc "c" (
 	serial: u32,
 	surface: ^WL_Object,
 ) {(cast(^File_Drag)data).focused = false}
-drag_pointer_motion :: proc "c" (data: rawptr, pointer: ^WL_Object, time: u32, x, y: i32) {}
 drag_pointer_button :: proc "c" (
 	data: rawptr,
 	pointer: ^WL_Object,
@@ -129,26 +121,16 @@ drag_pointer_button :: proc "c" (
 	d := cast(^File_Drag)data
 	if button == 0x110 {d.pressed = state == 1 && d.focused; if d.pressed {d.serial = serial}}
 }
-drag_pointer_axis :: proc "c" (data: rawptr, pointer: ^WL_Object, time, axis: u32, value: i32) {}
-drag_pointer_frame :: proc "c" (data: rawptr, pointer: ^WL_Object) {}
-drag_pointer_axis_source :: proc "c" (data: rawptr, pointer: ^WL_Object, source: u32) {}
-drag_pointer_axis_stop :: proc "c" (data: rawptr, pointer: ^WL_Object, time, axis: u32) {}
-drag_pointer_axis_discrete :: proc "c" (
-	data: rawptr,
-	pointer: ^WL_Object,
-	axis: u32,
-	discrete: i32,
-) {}
 DRAG_POINTER_LISTENER := [9]rawptr {
 	rawptr(drag_pointer_enter),
 	rawptr(drag_pointer_leave),
-	rawptr(drag_pointer_motion),
+	rawptr(wl_ignore),
 	rawptr(drag_pointer_button),
-	rawptr(drag_pointer_axis),
-	rawptr(drag_pointer_frame),
-	rawptr(drag_pointer_axis_source),
-	rawptr(drag_pointer_axis_stop),
-	rawptr(drag_pointer_axis_discrete),
+	rawptr(wl_ignore),
+	rawptr(wl_ignore),
+	rawptr(wl_ignore),
+	rawptr(wl_ignore),
+	rawptr(wl_ignore),
 }
 
 drag_seat_capabilities :: proc "c" (data: rawptr, seat: ^WL_Object, capabilities: u32) {
@@ -162,8 +144,7 @@ drag_seat_capabilities :: proc "c" (data: rawptr, seat: ^WL_Object, capabilities
 		d.pointer, d.pressed = nil, false
 	}
 }
-drag_seat_name :: proc "c" (data: rawptr, seat: ^WL_Object, name: cstring) {}
-DRAG_SEAT_LISTENER := [2]rawptr{rawptr(drag_seat_capabilities), rawptr(drag_seat_name)}
+DRAG_SEAT_LISTENER := [2]rawptr{rawptr(drag_seat_capabilities), rawptr(wl_ignore)}
 
 drag_registry_global :: proc "c" (
 	data: rawptr,

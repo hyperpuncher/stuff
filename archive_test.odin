@@ -1,5 +1,6 @@
 package main
 
+import "core:c"
 import "core:fmt"
 import "core:os"
 import "core:strings"
@@ -8,6 +9,15 @@ import linux "core:sys/linux"
 import "core:testing"
 import "core:time"
 import sdl "vendor:sdl3"
+
+// Writer calls only the fixtures need.
+foreign import archive_test_lib "system:archive"
+@(default_calling_convention = "c")
+foreign archive_test_lib {
+	archive_write_open_memory :: proc(a: ^Archive_Handle, data: rawptr, size: uintptr, used: ^uintptr) -> c.int ---
+	archive_write_set_passphrase :: proc(a: ^Archive_Handle, password: cstring) -> c.int ---
+	archive_entry_set_hardlink :: proc(entry: ^Archive_Entry, link: cstring) ---
+}
 
 archive_test_job :: proc(
 	kind: File_Action,

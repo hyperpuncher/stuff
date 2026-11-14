@@ -279,8 +279,7 @@ browser_sort_entries :: proc(b: ^Browser) {
 	order := make([]int, len(b.entries), context.temp_allocator)
 	for i in 0 ..< len(order) {order[i] = i}
 	slice.sort_by_with_data(order, browser_rows_less, &data)
-	move := make([]os.File_Info, len(b.entries))
-	defer delete(move)
+	move := make([]os.File_Info, len(b.entries), context.temp_allocator)
 	for i in 0 ..< len(order) {move[i] = b.entries[order[i]]}
 	copy(b.entries, move[:])
 }
@@ -370,6 +369,18 @@ browser_summary :: proc(b: ^Browser) -> string {
 		detail = fmt.tprintf("from %s", parent)
 	}
 	return fmt.tprintf("%s    selected: %s", total, detail)
+}
+
+path_contains :: proc(parent, path: string) -> bool {
+	if path == TRASH_PATH {return parent == TRASH_PATH}
+	return(
+		parent != "" &&
+		(path == parent ||
+				parent == "/" ||
+				(len(path) > len(parent) &&
+						strings.has_prefix(path, parent) &&
+						path[len(parent)] == '/')) \
+	)
 }
 
 reveal_rows :: proc(selected, first: ^int, count, visible_rows: int) {

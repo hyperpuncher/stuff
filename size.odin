@@ -57,7 +57,7 @@ Size_Service :: struct {
 	worker:     ^thread.Thread,
 	pool:       thread.Pool,
 	workers:    int,
-	wake:       [2]linux.Fd,
+	wake:       linux.Fd,
 	event:      sdl.EventType,
 	generation: u64, // Atomic.
 	stop:       bool, // Atomic.
@@ -94,21 +94,18 @@ Size_Task :: struct {
 }
 
 size_start :: proc(workers := 0) -> ^Size_Service {
-	fds: [2]linux.Fd
-	if linux.pipe2(&fds, {.CLOEXEC, .NONBLOCK}) != .NONE {return nil}
-	event := sdl.RegisterEvents(1)
-	if event == 0 {linux.close(fds[0]); linux.close(fds[1]); return nil}
+	event, registered := ui_event()
+	if !registered {return nil}
+	wake, opened := wake_open()
+	if !opened {return nil}
 	s := new(Size_Service)
-	s.allocator, s.wake, s.event = context.allocator, fds, sdl.EventType(event)
+	s.allocator, s.wake, s.event = context.allocator, wake, event
 	s.workers = max(
 		1,
 		workers > 0 ? workers : min(os.get_processor_core_count(), SIZE_SCAN_WORKERS),
 	)
 	s.worker = thread.create_and_start_with_poly_data(s, size_worker, name = "stuff-sizes")
-	if s.worker == nil {
-		linux.close(fds[0]); linux.close(fds[1]); free(s)
-		return nil
-	}
+	if s.worker == nil {linux.close(wake); free(s); return nil}
 	return s
 }
 
@@ -122,12 +119,12 @@ size_destroy :: proc(s: ^Size_Service) {
 	delete(s.scans)
 	for result in s.results {delete(result.path)}
 	delete(s.results)
-	linux.close(s.wake[0]); linux.close(s.wake[1])
+	linux.close(s.wake)
 	free(s)
 }
 
 size_wake :: proc(s: ^Size_Service) {
-	wake_fd(s.wake[1])
+	wake_fd(s.wake)
 }
 
 size_cancel :: proc(b: ^Browser) {
@@ -324,12 +321,6 @@ size_cache_invalidate :: proc(b: ^Browser, path: string, descendants := true) {
 	}
 }
 
-size_cache_clear :: proc(b: ^Browser) {
-	size_cancel(b)
-	for path in b.sizes {delete(path)}
-	clear(&b.sizes)
-}
-
 size_cache_destroy :: proc(b: ^Browser) {
 	for path in b.sizes {delete(path)}
 	delete(b.sizes)
@@ -366,7 +357,7 @@ size_worker :: proc(s: ^Size_Service) {
 		size_complete(s)
 	}
 	for {
-		wake_drain(s.wake[0])
+		wake_drain(s.wake)
 		size_complete(s)
 		{
 			sync.mutex_guard(&s.mutex)
@@ -394,7 +385,7 @@ size_worker :: proc(s: ^Size_Service) {
 		outstanding := thread.pool_num_outstanding(&s.pool)
 		if sync.atomic_load(&s.stop) && outstanding == 0 {return}
 		if thread.pool_num_done(&s.pool) > 0 {continue}
-		fds := [1]linux.Poll_Fd{{fd = s.wake[0], events = {.IN}}}
+		fds := [1]linux.Poll_Fd{{fd = s.wake, events = {.IN}}}
 		// A task wakes us before the pool records its completion. The short
 		// timeout covers that race while busy; idle waits have no timeout.
 		timeout := poll_timeout(1)

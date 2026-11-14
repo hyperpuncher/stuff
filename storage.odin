@@ -32,7 +32,7 @@ Storage :: struct {
 	mutex:                                   sync.Mutex,
 	allocator:                               mem.Allocator,
 	worker:                                  ^thread.Thread,
-	wake:                                    [2]linux.Fd,
+	wake:                                    linux.Fd,
 	event:                                   sdl.EventType,
 	path:                                    string,
 	visible, stop, refresh, space_requested: bool,
@@ -49,7 +49,7 @@ storage_result_destroy :: proc(result: Storage_Result) {
 }
 
 storage_wake :: proc(s: ^Storage) {
-	wake_fd(s.wake[1])
+	wake_fd(s.wake)
 }
 
 storage_publish :: proc(s: ^Storage, result: Storage_Result) {
@@ -72,22 +72,17 @@ storage_publish :: proc(s: ^Storage, result: Storage_Result) {
 }
 
 storage_start :: proc(path: string) -> ^Storage {
-	fds: [2]linux.Fd
-	if linux.pipe2(&fds, {.CLOEXEC, .NONBLOCK}) != .NONE {return nil}
-	event := sdl.RegisterEvents(1)
-	if event == 0 {linux.close(fds[0]); linux.close(fds[1]); return nil}
+	event, registered := ui_event()
+	if !registered {return nil}
+	wake, opened := wake_open()
+	if !opened {return nil}
 	assert(dbus_threads_init_default() != 0)
 	s := new(Storage)
-	s.allocator = context.allocator
-	s.wake = fds
-	s.event = sdl.EventType(event)
+	s.allocator, s.wake, s.event = context.allocator, wake, event
 	s.path = strings.clone(path)
 	s.visible, s.refresh, s.space_requested = true, true, true
 	s.worker = thread.create_and_start_with_data(s, storage_worker, name = "stuff-storage")
-	if s.worker == nil {
-		linux.close(fds[0]); linux.close(fds[1]); delete(s.path); free(s)
-		return nil
-	}
+	if s.worker == nil {linux.close(wake); delete(s.path); free(s); return nil}
 	return s
 }
 
@@ -143,7 +138,7 @@ storage_destroy :: proc(s: ^Storage) {
 	delete(s.results)
 	disk_operation_destroy(s.op)
 	delete(s.path)
-	linux.close(s.wake[0]); linux.close(s.wake[1])
+	linux.close(s.wake)
 	free(s)
 }
 
@@ -238,7 +233,7 @@ storage_worker :: proc(data: rawptr) {
 		}
 		free_all(context.temp_allocator)
 		fds := [4]linux.Poll_Fd {
-			{fd = s.wake[0], events = {.IN}},
+			{fd = s.wake, events = {.IN}},
 			{fd = monitor_fd, events = {.IN}},
 			{fd = mounts_fd, events = {.PRI}},
 			{fd = -1, events = {.IN}},
@@ -259,7 +254,7 @@ storage_worker :: proc(data: rawptr) {
 		_, err := linux.ppoll(fds[:], timeout, nil)
 		if err == .EINTR {continue}
 		if err != .NONE {fmt.eprintfln("cannot wait for disk changes: %v", err); return}
-		if .IN in fds[0].revents {wake_drain(s.wake[0])}
+		if .IN in fds[0].revents {wake_drain(s.wake)}
 		if .IN in fds[1].revents || .ERR in fds[1].revents {
 			for {device := udev_monitor_receive_device(monitor); if device == nil {break}; udev_device_unref(device)}
 			need_disks, need_space = true, true
@@ -269,4 +264,71 @@ storage_worker :: proc(data: rawptr) {
 			storage_publish(s, {kind = .Watch_Reset})
 		}
 	}
+}
+
+storage_apply :: proc(b: ^Browser, result: Storage_Result) -> bool {
+	switch result.kind {
+	case .Watch_Reset:
+		watch_refresh(b.watch, reset = true)
+		return false
+	case .Progress:
+		for &job in b.transfers {
+			if job.op != result.files || sync.atomic_load(&job.op.cancel) {continue}
+			changed :=
+				job.progress.phase != result.progress.phase ||
+				file_progress_percent(job.progress) != file_progress_percent(result.progress)
+			job.progress = result.progress
+			return changed
+		}
+		return false
+	case .Files:
+		return file_operation_apply(b, result.files)
+	case .Space:
+		if result.path != b.path || result.space == b.space {return false}
+		b.space = result.space
+	case .Disks:
+		if result.error != "" {browser_message(b, result.error); return true}
+		lost := false
+		for place in b.places.entries {
+			if place.device == "" || !path_contains(place.path, b.path) {continue}
+			found := false
+			for disk in result.disks {
+				if disk.device == place.device && disk.path == place.path {found = true; break}
+			}
+			if !found {lost = true; break}
+		}
+		changed := places_disks(&b.places, result.disks[:])
+		if lost {
+			if err := browser_navigate(b, "/");
+			   err != nil {browser_message(b, fmt.tprintf("cannot read folder: %v", err))}
+		}
+		return changed || lost
+	case .Operation:
+		op := result.op
+		if op != b.pending_disk {return false}
+		b.pending_disk = nil
+		if op.error != "" {
+			verb := op.unmount ? "unmount" : "mount"
+			browser_message(b, fmt.tprintf("cannot %s %s: %s", verb, op.device, op.error))
+		} else if b.path == op.origin {
+			target := op.mountpoint
+			if op.unmount {target = "/"}
+			if !op.unmount || path_contains(op.mountpoint, b.path) {
+				if err := browser_navigate(b, target);
+				   err != nil {browser_message(b, fmt.tprintf("cannot read folder: %v", err))}
+			}
+		}
+	}
+	return true
+}
+
+storage_poll :: proc(b: ^Browser) -> (changed: bool) {
+	if b.storage == nil {return}
+	results := storage_take(b.storage)
+	defer delete(results)
+	for result in results {
+		changed = storage_apply(b, result) || changed
+		storage_result_destroy(result)
+	}
+	return
 }

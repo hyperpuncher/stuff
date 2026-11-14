@@ -27,18 +27,29 @@ Context_Menu :: struct {
 
 menu_visible :: proc(b: ^Browser, action: Menu_Action) -> bool {
 	if b.menu.places {return action == .Empty_Trash}
-	if action == .Compress {return b.path != TRASH_PATH && len(b.marks) > 0}
-	if action == .Extract {return archive_selection_can_extract(b)}
-	if action == .Open_With {
+	trash := b.path == TRASH_PATH
+	switch action {
+	case .Compress:
+		return !trash && len(b.marks) > 0
+	case .Extract:
+		return archive_selection_can_extract(b)
+	case .Open_With:
 		index := selection_sole(b)
-		if index < 0 {return false}
-		return b.entries[index].type == .Regular || b.entries[index].type == .Symlink
+		return(
+			index >= 0 &&
+			(b.entries[index].type == .Regular || b.entries[index].type == .Symlink) \
+		)
+	case .Restore, .Empty_Trash:
+		return trash
+	case .Trash, .New_Folder:
+		return !trash
+	case .Paste:
+		return b.menu.paste && !trash
+	case .Rename:
+		return len(b.marks) == 1 && !trash
+	case .Copy, .Select_All:
+		return true
 	}
-	if action == .Restore || action == .Empty_Trash {return b.path == TRASH_PATH}
-	if action == .Trash {return b.path != TRASH_PATH}
-	if action == .Paste {return b.menu.paste && b.path != TRASH_PATH}
-	if action == .Rename {return len(b.marks) == 1 && b.path != TRASH_PATH}
-	if action == .New_Folder {return b.path != TRASH_PATH}
 	return true
 }
 
@@ -273,36 +284,40 @@ popup_shadow_layout :: proc(box: clay.BoundingBox, scale: f32, p: ^Painter) {
 	) {}
 }
 
+@(rodata)
+MENU_ACTION_NAMES := [Menu_Action]string {
+	.Copy        = "copy",
+	.Paste       = "paste",
+	.Rename      = "rename",
+	.New_Folder  = "new folder",
+	.Trash       = "move to trash",
+	.Restore     = "restore",
+	.Empty_Trash = "empty trash",
+	.Open_With   = "open with…",
+	.Compress    = "compress…",
+	.Extract     = "extract",
+	.Select_All  = "select all",
+}
+
+@(rodata)
+MENU_ACTION_ICONS := [Menu_Action]Icon {
+	.Copy        = .CopyPath,
+	.Paste       = .Paste,
+	.Rename      = .Rename,
+	.New_Folder  = .NewFolder,
+	.Trash       = .Trash,
+	.Restore     = .Restore,
+	.Empty_Trash = .Trash,
+	.Open_With   = .OpenWith,
+	.Compress    = .Archive,
+	.Extract     = .Archive,
+	.Select_All  = .SelectAll,
+}
+
 menu_layout :: proc(b: ^Browser, g: Geometry, p: ^Painter) {
-	names := [Menu_Action]string {
-		.Copy        = "copy",
-		.Paste       = "paste",
-		.Rename      = "rename",
-		.New_Folder  = "new folder",
-		.Trash       = "move to trash",
-		.Restore     = "restore",
-		.Empty_Trash = "empty trash",
-		.Open_With   = "open with…",
-		.Compress    = "compress…",
-		.Extract     = "extract",
-		.Select_All  = "select all",
-	}
 	// Keep measured geometry available for input before the popup's first frame.
-	widest := b.menu.places ? names[.Empty_Trash] : names[.Trash]
+	widest := b.menu.places ? MENU_ACTION_NAMES[.Empty_Trash] : MENU_ACTION_NAMES[.Trash]
 	b.menu.width = f32(text_width(p.font, widest)) + 60 * g.scale
-	icons := [Menu_Action]Icon {
-		.Copy        = .CopyPath,
-		.Paste       = .Paste,
-		.Rename      = .Rename,
-		.New_Folder  = .NewFolder,
-		.Trash       = .Trash,
-		.Restore     = .Restore,
-		.Empty_Trash = .Trash,
-		.Open_With   = .OpenWith,
-		.Compress    = .Archive,
-		.Extract     = .Archive,
-		.Select_All  = .SelectAll,
-	}
 	if !b.menu.active {return}
 	menu_reveal(b, g)
 	box := menu_box(b, g)
@@ -321,7 +336,7 @@ menu_layout :: proc(b: ^Browser, g: Geometry, p: ^Painter) {
 	) {
 		rows := menu_rows(b, g)
 		row := -1
-		for name, action in names {
+		for name, action in MENU_ACTION_NAMES {
 			if !menu_visible(b, action) {continue}
 			row += 1
 			if row < b.menu.first || row >= b.menu.first + rows {continue}
@@ -342,7 +357,7 @@ menu_layout :: proc(b: ^Browser, g: Geometry, p: ^Painter) {
 				cornerRadius = clay.CornerRadiusAll(4 * g.scale),
 			},
 			) {
-				icon_element(p, icons[action], g.scale)
+				icon_element(p, MENU_ACTION_ICONS[action], g.scale)
 				label(name, enabled ? theme.text : theme.muted, g.font_size)
 			}
 		}
