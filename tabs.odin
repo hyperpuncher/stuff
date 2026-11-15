@@ -32,9 +32,8 @@ tab_refresh :: proc(b: ^Browser) -> os.Error {
 		if !trash_view_request(b) {return .Unsupported}
 		return nil
 	}
-	dir := directory_open(b.path) or_return
-	defer os.close(dir)
-	entries := list_entries(dir, b.path) or_return
+	absolute, entries, _ := folder_read(b.path) or_return
+	delete(absolute)
 	browser_replace_entries(b, entries)
 	return nil
 }

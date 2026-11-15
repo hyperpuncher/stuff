@@ -1,7 +1,8 @@
 package main
 
 import "core:math"
-
+import "core:os"
+import "core:strings"
 import clay "vendor/clay"
 
 // first and rows remain item indices/counts in both views.
@@ -152,3 +153,16 @@ grid_rows :: proc(b: ^Browser, g: Geometry, p: ^Painter) {
 		}
 	}
 }
+
+PREVIEW_FILE_LIMIT :: 32 * 1024 * 1024
+
+preview_supported :: proc(entry: os.File_Info) -> bool {
+	if entry.type != .Regular || entry.size <= 0 || entry.size > PREVIEW_FILE_LIMIT {return false}
+	ext := os.ext(entry.name)
+	for known in PREVIEW_EXTENSIONS {if strings.equal_fold(ext, known) {return true}}
+	return false
+}
+
+// Bitmaps that stb decodes, plus .svg that SDL_image rasterizes.
+@(rodata)
+PREVIEW_EXTENSIONS := [?]string{".png", ".jpg", ".jpeg", ".gif", ".bmp", ".svg"}

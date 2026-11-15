@@ -1,3 +1,4 @@
+#+build linux
 package main
 
 import "core:fmt"
@@ -6,8 +7,6 @@ import "core:strings"
 import linux "core:sys/linux"
 import "core:time"
 import sdl "vendor:sdl3"
-
-TRASH_PATH :: "trash:///"
 
 trash_home_path :: proc() -> string {
 	data := os.get_env("XDG_DATA_HOME", context.temp_allocator)

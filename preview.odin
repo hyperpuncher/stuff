@@ -1,3 +1,4 @@
+#+build linux
 package main
 
 import "core:c"
@@ -18,7 +19,6 @@ import stb "vendor:stb/image"
 // Holds about 128 live 256 pixel textures before eviction.
 PREVIEW_CACHE_BYTES :: 32 * 1024 * 1024
 PREVIEW_CACHE_LIMIT :: 512
-PREVIEW_FILE_LIMIT :: 32 * 1024 * 1024
 PREVIEW_PIXEL_LIMIT :: 16 * 1024 * 1024
 
 Preview_Entry :: struct {
@@ -56,17 +56,6 @@ Preview_Service :: struct {
 	disk_root:     string,
 	disk_prefix:   string,
 }
-
-preview_supported :: proc(entry: os.File_Info) -> bool {
-	if entry.type != .Regular || entry.size <= 0 || entry.size > PREVIEW_FILE_LIMIT {return false}
-	ext := os.ext(entry.name)
-	for known in PREVIEW_EXTENSIONS {if strings.equal_fold(ext, known) {return true}}
-	return false
-}
-
-// Bitmaps that stb decodes, plus .svg that SDL_image rasterizes.
-@(rodata)
-PREVIEW_EXTENSIONS := [?]string{".png", ".jpg", ".jpeg", ".gif", ".bmp", ".svg"}
 
 // Buffered reads avoid keeping a second complete copy of the compressed file.
 // The callbacks cannot read or seek past the size checked on the open file.

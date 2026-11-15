@@ -1,3 +1,4 @@
+#+build linux
 package main
 
 import "core:os"
@@ -6,16 +7,6 @@ import "core:strconv"
 import "core:strings"
 import linux "core:sys/linux"
 import "core:sys/posix"
-
-Disk :: struct {
-	device, label, path: string, // Owned; an empty path means unmounted.
-	space:               Space_Info,
-}
-
-Space_Info :: struct {
-	available, total: i64,
-	valid:            bool,
-}
 
 Mount :: struct {
 	device:             linux.Dev,
@@ -103,11 +94,6 @@ mount_path :: proc(mounts: []Mount, device: linux.Dev) -> string {
 		}
 	}
 	return chosen < 0 ? "" : mounts[chosen].path
-}
-
-disk_used_fraction :: proc(space: Space_Info) -> f32 {
-	if !space.valid || space.total <= 0 {return 0}
-	return f32(clamp(1 - f64(space.available) / f64(space.total), 0, 1))
 }
 
 space_query :: proc(path: string) -> Space_Info {

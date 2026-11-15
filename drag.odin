@@ -2,7 +2,6 @@ package main
 
 import "core:os"
 import "core:strings"
-import "core:sync"
 import clay "vendor/clay"
 import sdl "vendor:sdl3"
 
@@ -111,57 +110,4 @@ file_drop_start :: proc(b: ^Browser, paths: [dynamic]string, target: string) {
 	op := new(File_Operation)
 	op.kind, op.sources, op.target = .Copy, paths, strings.clone(target)
 	if !file_operation_launch(b, op) {file_operation_destroy(op)}
-}
-
-// SDL owns offer negotiation, URI decoding and drop completion. No second
-// receiver reads the offer. Paths become owned snapshots before the next pump.
-file_drop_input :: proc(b: ^Browser, event: ^sdl.Event, g: Geometry) -> bool {
-	d := b.file_drag
-	if d == nil {return false}
-	#partial switch event.type {
-	case .DROP_BEGIN:
-		file_paths_destroy(d.drop_paths)
-		d.drop_paths, d.invalid_drop, d.receiving = nil, false, true
-	case .DROP_POSITION:
-		previous := d.target_id
-		drag_destination_update(b, g, event.drop.x, event.drop.y)
-		return previous != d.target_id
-	case .DROP_FILE:
-		if len(d.drop_paths) == 0 {
-			drag_destination_update(b, g, event.drop.x, event.drop.y)
-			replace_owned(&d.drop_target, d.target)
-		}
-		path := string(event.drop.data)
-		if !strings.has_prefix(
-			path,
-			"/",
-		) {d.invalid_drop = true} else {append(&d.drop_paths, strings.clone(path))}
-	case .DROP_COMPLETE:
-		paths := d.drop_paths
-		d.drop_paths = nil
-		if d.invalid_drop {file_paths_destroy(paths); browser_message(b, "the drop must contain local files")} else if len(paths) > 0 {file_drop_start(b, paths, d.drop_target)}
-		delete(d.drop_target)
-		d.drop_target = ""
-		delete(d.target)
-		d.target, d.target_id = "", 0
-		d.invalid_drop, d.receiving = false, false
-		// SDL's finish request is already queued. Releasing these passive offers
-		// earlier can cancel the source before SDL reads its data.
-		#reverse for offer in d.offers {if offer.dropped {drag_offer_destroy(d, offer)}}
-	case:
-		return false
-	}
-	return true
-}
-
-file_drag_poll :: proc(b: ^Browser) -> bool {
-	d := b.file_drag
-	if d == nil || d.source == nil || !sync.atomic_load(&d.source.done) {return false}
-	drag_source_destroy(d.source)
-	d.source = nil
-	drag_icon_destroy(d)
-	file_drag_disarm(d)
-	d.pressed = false
-	_ = wl_display_flush(d.display)
-	return true
 }

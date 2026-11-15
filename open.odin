@@ -1,3 +1,4 @@
+#+build linux
 package main
 
 import "core:c"
@@ -6,11 +7,6 @@ import "core:os"
 import "core:strings"
 import linux "core:sys/linux"
 import sdl "vendor:sdl3"
-
-File_Open :: struct {
-	process: ^sdl.Process,
-	path:    string, // Owned; the directory listing may be replaced while this runs.
-}
 
 file_open :: proc(b: ^Browser, path: string) {
 	browser_message(b, "")

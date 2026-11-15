@@ -1,6 +1,5 @@
 package main
 
-import "core:os"
 import "core:strings"
 import clay "vendor/clay"
 import sdl "vendor:sdl3"
@@ -33,10 +32,9 @@ places_add :: proc(p: ^Places, place: Place) {
 		)
 		return
 	}
-	dir, err := directory_open(place.path)
+	path, err := folder_canonical(place.path)
 	if err != nil {return}
-	defer os.close(dir)
-	path := os.name(dir)
+	defer delete(path)
 	for existing in p.entries {
 		if existing.path == path {return}
 	}

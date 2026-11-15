@@ -1,15 +1,8 @@
+#+build linux
 package main
 
 import "core:strings"
 import sdl "vendor:sdl3"
-
-// The worker owns this request until it transfers it back in a result.
-// The UI borrows device/origin/unmount for pending feedback; these never change.
-Disk_Operation :: struct {
-	device, origin, mountpoint: string,
-	unmount:                    bool,
-	error:                      string,
-}
 
 Disk_Call :: struct {
 	bus:       ^Bus,
@@ -17,15 +10,6 @@ Disk_Call :: struct {
 	resolving: bool,
 	deadline:  u64,
 	op:        ^Disk_Operation,
-}
-
-disk_operation_destroy :: proc(op: ^Disk_Operation) {
-	if op == nil {return}
-	delete(op.device)
-	delete(op.origin)
-	delete(op.mountpoint)
-	delete(op.error)
-	free(op)
 }
 
 bus_options :: proc(iter: ^Bus_Iter, device: cstring = nil) {

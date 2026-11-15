@@ -1,3 +1,4 @@
+#+build linux
 package main
 
 import "core:c"
@@ -152,12 +153,4 @@ open_with_run :: proc(op: ^File_Operation) -> string {
 	defer {dbus_connection_close(bus); dbus_connection_unref(bus)}
 	dbus_connection_set_exit_on_disconnect(bus, 0)
 	return chooser_wait(op, bus, fd, writable)
-}
-
-open_with_start :: proc(b: ^Browser) {
-	if len(b.marks) != 1 || len(b.transfers) > 0 || b.storage == nil {return}
-	op := new(File_Operation)
-	op.kind, op.sources = .Open_With, selection_paths(b)
-	op.target = strings.clone(b.path)
-	if !file_operation_launch(b, op) {file_operation_destroy(op)}
 }

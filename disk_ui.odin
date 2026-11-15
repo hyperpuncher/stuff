@@ -92,3 +92,35 @@ place_open :: proc(b: ^Browser, index: int, unmount := false) -> os.Error {
 }
 
 place_unmount_id :: proc(index: int) -> clay.ElementId {return clay.ID("unmount", u32(index))}
+
+Disk :: struct {
+	device, label, path: string, // Owned; an empty path means unmounted.
+	space:               Space_Info,
+}
+
+Space_Info :: struct {
+	available, total: i64,
+	valid:            bool,
+}
+
+disk_used_fraction :: proc(space: Space_Info) -> f32 {
+	if !space.valid || space.total <= 0 {return 0}
+	return f32(clamp(1 - f64(space.available) / f64(space.total), 0, 1))
+}
+
+// The worker owns this request until it transfers it back in a result.
+// The UI borrows device/origin/unmount for pending feedback; these never change.
+Disk_Operation :: struct {
+	device, origin, mountpoint: string,
+	unmount:                    bool,
+	error:                      string,
+}
+
+disk_operation_destroy :: proc(op: ^Disk_Operation) {
+	if op == nil {return}
+	delete(op.device)
+	delete(op.origin)
+	delete(op.mountpoint)
+	delete(op.error)
+	free(op)
+}

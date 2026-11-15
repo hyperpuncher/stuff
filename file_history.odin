@@ -2,7 +2,6 @@ package main
 
 import "core:os"
 import "core:strings"
-import "core:sync"
 
 File_Action :: enum {
 	Copy,
@@ -92,53 +91,6 @@ file_change_check :: proc(change: File_Change, path: string) -> os.Error {
 	return nil
 }
 
-file_history_run :: proc(op: ^File_Operation) {
-	to_trash :=
-		(op.kind == .Copy ||
-				op.kind == .Compress ||
-				op.kind == .Extract ||
-				op.kind == .New_Folder ||
-				op.kind == .Restore) &&
-			op.history == .Undo ||
-		op.kind == .Trash && op.history == .Redo
-	mounts: [dynamic]Mount
-	if to_trash {
-		mount_error: os.Error
-		mounts, mount_error = mounts_read()
-		if mount_error !=
-		   nil {op.failed = len(op.changes); op.error = strings.clone(os.error_string(mount_error)); return}
-	}
-	defer mounts_destroy(mounts)
-	changes := op.changes
-	op.changes = nil
-	defer delete(changes)
-	#reverse for current in changes {
-		change := current
-		if sync.atomic_load(&op.cancel) {append(&op.changes, change); continue}
-		defer file_progress_advance(op)
-		from :=
-			to_trash || op.kind == .Rename && op.history == .Redo ? change.path : change.alternate
-		err := file_change_check(change, from)
-		if err == nil {
-			if to_trash {
-				next: File_Change
-				err = trash_file(from, op.trash_home, mounts[:], &next)
-				if err == nil {file_change_destroy(change); change = next}
-			} else {
-				target :=
-					op.kind == .Rename && op.history == .Redo ? change.alternate : change.path
-				if op.kind ==
-				   .Rename {err = file_rename_new(from, target)} else {err = trash_restore(change)}
-				if err == nil &&
-				   op.kind != .Rename {delete(change.trash_info); change.trash_info = ""}
-			}
-		}
-		if err !=
-		   nil {file_operation_failed(op, change.path, err); append(&op.changes, change)} else {append(&op.applied, change)}
-		free_all(context.temp_allocator)
-	}
-}
-
 file_history_apply :: proc(b: ^Browser, op: ^File_Operation) {
 	if op.history == .Record {
 		if len(op.changes) == 0 {return}
@@ -171,4 +123,9 @@ file_history_start :: proc(b: ^Browser, redo: bool) {
 		op.target, op.changes = "", nil
 		file_operation_destroy(op)
 	}
+}
+
+trash_records_destroy :: proc(records: map[string]File_Change) {
+	for _, record in records {file_change_destroy(record)}
+	delete(records)
 }

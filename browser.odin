@@ -5,7 +5,6 @@ import "core:os"
 import "core:slice"
 import "core:strings"
 import "core:sync"
-import linux "core:sys/linux"
 import "core:time"
 import "core:unicode"
 import "core:unicode/utf8"
@@ -38,7 +37,7 @@ Folder_View :: struct {
 	descending:              bool,
 	back, forward:           [dynamic]History_Entry,
 	space:                   Space_Info,
-	space_device:            linux.Dev,
+	space_device:            u64,
 	trash_records:           map[string]File_Change,
 }
 
@@ -142,10 +141,7 @@ browser_read :: proc(b: ^Browser, path: string) -> os.Error {
 		watch_sync(b)
 		return nil
 	}
-	dir := directory_open(path) or_return
-	defer os.close(dir)
-	absolute := strings.clone(os.name(dir))
-	entries := list_entries(dir, absolute) or_return
+	absolute, entries, device := folder_read(path) or_return
 	if b.path != absolute {
 		// Keep the current choice even if this folder used the default sort.
 		sort_remember(b, persist = false)
@@ -155,10 +151,8 @@ browser_read :: proc(b: ^Browser, path: string) -> os.Error {
 		b.scroll_x = 0
 	}
 	// Keep free space visible during navigation within the same filesystem.
-	info: linux.Stat
-	if linux.fstat(linux.Fd(os.fd(dir)), &info) != .NONE ||
-	   info.dev != b.space_device {b.space = {}}
-	b.space_device = info.dev
+	if device != b.space_device {b.space = {}}
+	b.space_device = device
 	b.menu.active = false
 	os.file_info_slice_delete(b.entries, context.allocator)
 	delete(b.path)
@@ -391,76 +385,6 @@ reveal_rows :: proc(selected, first: ^int, count, visible_rows: int) {
 	first^ = clamp(first^, 0, max(0, count - rows))
 }
 
-stat_file_type :: proc(mode: linux.Mode) -> os.File_Type {
-	switch mode & linux.S_IFMT {
-	case linux.S_IFBLK:
-		return .Block_Device
-	case linux.S_IFCHR:
-		return .Character_Device
-	case linux.S_IFDIR:
-		return .Directory
-	case linux.S_IFIFO:
-		return .Named_Pipe
-	case linux.S_IFLNK:
-		return .Symlink
-	case linux.S_IFREG:
-		return .Regular
-	case linux.S_IFSOCK:
-		return .Socket
-	}
-	return .Undetermined
-}
-
-// One getdents pass and one fstatat per entry. core:os's directory iterator
-// pays an O_PATH open, a statx, and a /proc readlink per entry, which measured
-// six times slower on a 100k folder.
-list_entries :: proc(dir: ^os.File, folder: string) -> (entries: []os.File_Info, err: os.Error) {
-	fd := linux.Fd(os.fd(dir))
-	buffer := make([]u8, 64 * 1024)
-	defer delete(buffer)
-	prefix := strings.concatenate({folder == "/" ? "" : folder, "/"})
-	defer delete(prefix)
-	out := make([dynamic]os.File_Info, 0, 256)
-	for {
-		n, read_err := linux.getdents(fd, buffer)
-		if read_err == linux.Errno.EINTR {continue}
-		if read_err != .NONE {
-			for &info in out {os.file_info_delete(info, context.allocator)}
-			delete(out)
-			return nil, read_err
-		}
-		if n == 0 {break}
-		offset := 0
-		for d in linux.dirent_iterate_buf(buffer[:n], &offset) {
-			name := linux.dirent_name(d)
-			if name == "." || name == ".." {continue}
-			st: linux.Stat
-			// Entries that vanish mid-scan are skipped, not failures.
-			if linux.fstatat(fd, cstring(raw_data(name)), &st, {.SYMLINK_NOFOLLOW}) !=
-			   .NONE {continue}
-			fullpath := strings.concatenate({prefix, name})
-			append(
-				&out,
-				os.File_Info {
-					fullpath          = fullpath,
-					// core:os owns only fullpath; name aliases it (file_info_delete).
-					name              = fullpath[len(prefix):],
-					inode             = u128(u64(st.ino)),
-					device            = u64(st.dev),
-					size              = i64(st.size),
-					mode              = transmute(os.Permissions)(0o7777 & transmute(u32)st.mode),
-					type              = stat_file_type(st.mode),
-					modification_time = time.Time {
-						i64(st.mtime.time_sec) * i64(time.Second) + i64(st.mtime.time_nsec),
-					},
-				},
-			)
-		}
-	}
-	entries = out[:]
-	return
-}
-
 history_entry_destroy :: proc(entry: History_Entry) {
 	delete(entry.path)
 	delete(entry.selected_name)
@@ -532,17 +456,6 @@ browser_parent :: proc(b: ^Browser) -> os.Error {
 	return browser_navigate(b, parent)
 }
 
-entry_is_directory :: proc(entry: os.File_Info) -> bool {
-	is_directory := entry.type == .Directory
-	if entry.type == .Symlink {
-		path := strings.clone_to_cstring(entry.fullpath, context.temp_allocator)
-		info: linux.Stat
-		is_directory =
-			linux.stat(path, &info) == .NONE && info.mode & linux.S_IFMT == linux.S_IFDIR
-	}
-	return is_directory
-}
-
 browser_enter :: proc(b: ^Browser) -> os.Error {
 	if len(b.visible) == 0 {return nil}
 	entry := b.entries[b.visible[b.selected]]
@@ -558,3 +471,10 @@ browser_enter :: proc(b: ^Browser) -> os.Error {
 	file_open(b, entry.fullpath)
 	return nil
 }
+
+File_Open :: struct {
+	process: ^sdl.Process,
+	path:    string, // Owned; the directory listing may be replaced while this runs.
+}
+
+TRASH_PATH :: "trash:///"
