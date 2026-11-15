@@ -25,6 +25,7 @@ check-packaging:
 
 check:
 	odin check . -vet -strict-style
+	odin check . -target:wasi_wasm32 -vet -strict-style
 
 check-arm:
 	odin check . -vet -strict-style -target:linux_arm64
@@ -63,6 +64,17 @@ clay: _dirs
 	mkdir -p {{clay_dir}}
 	cc -std=c99 -O3 -fPIC {{clay_cpu_flags}} -DCLAY_IMPLEMENTATION -x c -c vendor/clay/clay.h -o build/clay.o
 	ar rcsD {{clay_dir}}/clay.a build/clay.o
+
+# build the browser demo into build/web: the same UI over fake files.
+web:
+	mkdir -p build/web vendor/clay/wasm
+	clang --target=wasm32 -nostdlib -std=c99 -O3 -mbulk-memory -DCLAY_IMPLEMENTATION -x c -c vendor/clay/clay.h -o vendor/clay/wasm/clay.o
+	odin build . -target:wasi_wasm32 -o:speed -out:build/web/stuff.wasm -define:SDL3_WASM_LIB=sdl3 -define:SDL3_TTF_WASM_LIB=sdl3
+	cp -r web/index.html web/stuff.js web/demo build/web/
+
+# serve the browser demo on http://localhost:8099.
+serve-web: web
+	bunx serve build/web -l 8099
 
 _dirs:
 	mkdir -p build
