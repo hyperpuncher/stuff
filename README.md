@@ -2,6 +2,12 @@
 
 lightweight file manager for linux
 
+<picture>
+	<source media="(prefers-color-scheme: dark)" srcset=".github/assets/demo-dark.webp">
+	<source media="(prefers-color-scheme: light)" srcset=".github/assets/demo-light.webp">
+	<img src=".github/assets/demo-dark.webp" alt="stuff demo showing /home/user in list view">
+</picture>
+
 ## features
 
 - keyboard navigation and back/forward history
