@@ -1,6 +1,7 @@
 clay_cpu_flags := if arch() == "x86_64" { "-march=x86-64 -mtune=generic" } else { "" }
 release_arch := if arch() == "aarch64" { "arm64" } else { "x64" }
 clay_dir := if arch() == "aarch64" { "vendor/clay/linux-arm64" } else { "vendor/clay/linux" }
+vet_flags := "-vet -vet-cast -vet-style -vet-semicolon -vet-tabs"
 
 default:
 	@just --list
@@ -24,14 +25,14 @@ check-packaging:
 	desktop-file-validate assets/stuff.desktop
 
 check:
-	odin check . -vet -strict-style
-	odin check . -target:wasi_wasm32 -vet -strict-style
+	odin check . {{vet_flags}} -vet-packages=main
+	odin check . -target:wasi_wasm32 {{vet_flags}} -vet-packages=main
 
 check-arm:
-	odin check . -vet -strict-style -target:linux_arm64
+	odin check . {{vet_flags}} -vet-packages=main -target:linux_arm64
 
 test: _dirs
-	SDL_VIDEODRIVER=dummy SDL_RENDER_DRIVER=software odin test . -out:build/stuff-tests -define:ODIN_TEST_THREADS=1
+	SDL_VIDEODRIVER=dummy SDL_RENDER_DRIVER=software odin test . -out:build/stuff-tests -define:ODIN_TEST_THREADS=1 -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true
 
 # time directory size scans over an isolated 16,384-file fixture.
 bench-sizes: _dirs
@@ -47,9 +48,12 @@ test-drag: _dirs
 
 fmt:
 	odinfmt . -w
+	shfmt -w scripts packaging
 
-run folder=".": build
+dev folder=".": build
 	./build/stuff {{quote(folder)}}
+
+alias run := dev
 
 # draw one frame without a desktop session.
 smoke: build
