@@ -25,18 +25,24 @@ sort_choices_follow_folders :: proc(t: ^testing.T) {
 	testing.expect_value(t, b.sort_column, Column.Size)
 	testing.expect(t, b.descending)
 
-	// A folder without a saved choice keeps the active sort.
+	_ = view_set_icons(&b, true)
+	testing.expect(t, b.icons)
+
+	// A folder without a saved choice uses default sort and list view.
 	testing.expect(t, browser_navigate(&b, second) == nil)
-	testing.expect_value(t, b.sort_column, Column.Size)
-	testing.expect(t, b.descending)
+	testing.expect_value(t, b.sort_column, Column.Type)
+	testing.expect(t, !b.descending)
+	testing.expect(t, !b.icons)
 	browser_set_sort(&b, .Modified)
 
 	testing.expect(t, browser_navigate(&b, first) == nil)
 	testing.expect_value(t, b.sort_column, Column.Size)
 	testing.expect(t, b.descending)
+	testing.expect(t, b.icons)
 	testing.expect(t, browser_navigate(&b, second) == nil)
 	testing.expect_value(t, b.sort_column, Column.Modified)
 	testing.expect(t, !b.descending)
+	testing.expect(t, !b.icons)
 }
 
 @(test)
@@ -54,15 +60,17 @@ sort_choices_survive_a_restart :: proc(t: ^testing.T) {
 	first.sorts_path = state
 	defer browser_destroy(&first)
 	testing.expect(t, browser_load(&first, folder) == nil)
-	browser_set_sort(&first, .Type)
+	browser_set_sort(&first, .Name)
+	_ = view_set_icons(&first, true)
 
 	restored: Browser
 	restored.sorts_path = state
 	defer browser_destroy(&restored)
 	sort_state_load(&restored)
 	testing.expect(t, browser_load(&restored, folder) == nil)
-	testing.expect_value(t, restored.sort_column, Column.Type)
+	testing.expect_value(t, restored.sort_column, Column.Name)
 	testing.expect(t, !restored.descending)
+	testing.expect(t, restored.icons)
 }
 
 @(test)

@@ -127,7 +127,6 @@ browser_read :: proc(b: ^Browser, path: string) -> os.Error {
 	if path == TRASH_PATH {
 		if !trash_view_request(b) {return .Unsupported}
 		if b.path == TRASH_PATH {browser_message(b, ""); return nil}
-		sort_remember(b, persist = false)
 		search_reset(b)
 		os.file_info_slice_delete(b.entries, context.allocator)
 		trash_records_destroy(b.trash_records)
@@ -144,8 +143,6 @@ browser_read :: proc(b: ^Browser, path: string) -> os.Error {
 	}
 	absolute, entries, device := folder_read(path) or_return
 	if b.path != absolute {
-		// Keep the current choice even if this folder used the default sort.
-		sort_remember(b, persist = false)
 		search_reset(b)
 		b.header.copied_until = 0
 		b.drag = {}
@@ -236,6 +233,11 @@ browser_rows_less :: proc(i, j: int, user: rawptr) -> bool {
 		)
 	}
 	if order != .Equal {return (order == .Less) != b.descending}
+	if b.sort_column != .Name {
+		if name_order := browser_name_order(a.name, z.name); name_order != .Equal {
+			return name_order == .Less
+		}
+	}
 	return a.name < z.name
 }
 

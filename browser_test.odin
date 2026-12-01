@@ -152,7 +152,7 @@ returning_from_a_child_keeps_the_parent_sort_and_selection :: proc(t: ^testing.T
 			testing.expect(t, browser_parent(&b) == nil)
 		}
 		testing.expect_value(t, b.path, root)
-		testing.expect_value(t, b.sort_column, Column.Name)
+		testing.expect_value(t, b.sort_column, Column.Type)
 		testing.expect(t, !b.descending)
 		testing.expect_value(t, b.entries[b.visible[b.selected]].name, "Downloads")
 		testing.expect(t, len(b.marks) == 1 && b.marks[b.visible[b.selected]])
@@ -296,6 +296,7 @@ sort_orders_names_without_case :: proc(t: ^testing.T) {
 	testing.expect_value(t, seen[3], "Zebra")
 
 	// Descending reverses the column; case ties keep byte order.
+	browser_set_sort(&b, .Name)
 	browser_set_sort(&b, .Name)
 	testing.expect_value(t, b.entries[b.visible[0]].name, "Zebra")
 	testing.expect_value(t, b.entries[b.visible[1]].name, "Banana")

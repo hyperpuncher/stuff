@@ -52,6 +52,7 @@ view_set_icons :: proc(b: ^Browser, icons: bool) -> bool {
 	b.icons, b.first, b.scroll_x = icons, b.selected, 0
 	b.drag, b.autoscroll, b.selection_drag, b.menu = {}, {}, {}, {}
 	b.pointer.active, b.hovered = false, 0
+	sort_remember(b)
 	return true
 }
 

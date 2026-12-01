@@ -8,6 +8,11 @@ import "core:strings"
 Sort_Spec :: struct {
 	column:     Column,
 	descending: bool,
+	icons:      bool,
+}
+
+DEFAULT_SORT :: Sort_Spec {
+	column = .Type,
 }
 
 // View state, not configuration: it changes from normal use.
@@ -43,7 +48,8 @@ sort_state_save :: proc(b: ^Browser) {
 	)
 	if err != nil {return}
 	defer delete(data)
-	if os.make_directory_all(filepath.dir(b.sorts_path)) != nil {return}
+	if mk_err := os.make_directory_all(filepath.dir(b.sorts_path));
+	   mk_err != nil && mk_err != .Exist {return}
 	temporary := strings.concatenate({b.sorts_path, ".tmp"})
 	defer delete(temporary)
 	if os.write_entire_file(temporary, data) != nil {
@@ -58,19 +64,27 @@ sort_state_destroy :: proc(sorts: map[string]Sort_Spec) {
 	delete(sorts)
 }
 
-// An exact folder match wins; other folders keep the sort that is already active.
+// An exact folder match wins; unsaved folders use default sort and list view.
 sort_restore :: proc(b: ^Browser) {
-	if spec, ok := b.sorts[b.path]; ok {
-		b.sort_column, b.descending = spec.column, spec.descending
-	}
+	spec, ok := b.sorts[b.path]
+	if !ok {spec = DEFAULT_SORT}
+	b.sort_column, b.descending, b.icons = spec.column, spec.descending, spec.icons
 }
 
-sort_remember :: proc(b: ^Browser, persist := true) {
+sort_remember :: proc(b: ^Browser) {
 	if b.path == "" || b.path == TRASH_PATH {return}
 	spec := Sort_Spec {
 		column     = b.sort_column,
 		descending = b.descending,
+		icons      = b.icons,
 	}
-	if b.path in b.sorts {b.sorts[b.path] = spec} else {b.sorts[strings.clone(b.path)] = spec}
-	if persist {sort_state_save(b)}
+	if spec == DEFAULT_SORT {
+		key, _ := delete_key(&b.sorts, b.path)
+		delete(key)
+	} else if b.path in b.sorts {
+		b.sorts[b.path] = spec
+	} else {
+		b.sorts[strings.clone(b.path)] = spec
+	}
+	sort_state_save(b)
 }

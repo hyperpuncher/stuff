@@ -240,7 +240,7 @@ previews_preserve_pixels_reuse_cache_reject_stale_results_and_stop :: proc(t: ^t
 	b: Browser
 	defer browser_destroy(&b)
 	testing.expect(t, browser_load(&b, root) == nil)
-	b.icons = true
+	_ = view_set_icons(&b, true)
 	s := preview_start()
 	if !testing.expect(t, s != nil) {return}
 	defer {preview_destroy(s)}

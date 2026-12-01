@@ -35,7 +35,6 @@ run :: proc() -> int {
 		browser_destroy(&b)
 		sdl.Quit()
 	}
-	b.icons = icons
 	b.sorts_path = sort_state_path(context.allocator)
 	defer delete(b.sorts_path)
 	sort_state_load(&b)
@@ -52,6 +51,7 @@ run :: proc() -> int {
 		fmt.eprintfln("cannot read %s: %v", path, err)
 		return 1
 	}
+	if icons {b.icons = true}
 	font_path := system_monospace_path()
 	defer delete(font_path)
 	if font_path == "" {return 1}
