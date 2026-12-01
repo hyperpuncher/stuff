@@ -319,7 +319,8 @@ watch_rejects_old_snapshots_and_cancelled_size_publications :: proc(t: ^testing.
 	s: Size_Service
 	b.size_service = &s
 	defer b.size_service = nil
-	b.size_generation, s.generation = 1, 1
+	b.size_generation = 1
+	sync.atomic_store_explicit(&s.generation, 1, .Relaxed)
 	scan := Size_Scan {
 		service    = &s,
 		path       = strings.clone("/watched/a"),

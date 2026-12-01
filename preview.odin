@@ -180,24 +180,21 @@ preview_scale :: proc(pixels: [^]u8, width, height, pitch: c.int, edge: int) -> 
 	}
 	// A reduction filter covers the full source footprint, not just nearby pixels.
 	// Resample sRGB colors with straight-alpha weighting to avoid dark fringes.
-	if stb.resize_uint8_generic(
+	if stb.resize(
 		   pixels,
-		   width,
-		   height,
-		   pitch,
-		   cast([^]u8)output.pixels,
-		   output.w,
-		   output.h,
-		   output.pitch,
-		   4,
-		   3,
-		   0,
+		   i64(width),
+		   i64(height),
+		   i64(pitch),
+		   output.pixels,
+		   i64(output.w),
+		   i64(output.h),
+		   i64(output.pitch),
+		   .RGBA,
+		   .UINT8_SRGB,
 		   .CLAMP,
 		   .MITCHELL,
-		   .SRGB,
-		   nil,
 	   ) ==
-	   0 {
+	   nil {
 		sdl.DestroySurface(output)
 		return nil
 	}

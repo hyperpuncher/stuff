@@ -43,7 +43,7 @@ jobs:
       - uses: laytan/setup-odin@v2
         with:
           token: ${{ github.token }}
-          release: dev-2026-10
+          release: dev-2026-12
       - name: build vendor stb libraries
         run: |
           root=$(odin root)

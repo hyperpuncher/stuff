@@ -1,7 +1,9 @@
+set shell := ["bash", "-euo", "pipefail", "-c"]
+
 clay_cpu_flags := if arch() == "x86_64" { "-march=x86-64 -mtune=generic" } else { "" }
 release_arch := if arch() == "aarch64" { "arm64" } else { "x64" }
 clay_dir := if arch() == "aarch64" { "vendor/clay/linux-arm64" } else { "vendor/clay/linux" }
-vet_flags := "-vet -vet-cast -vet-style -vet-semicolon -vet-tabs"
+vet_flags := "-vet -vet-cast -vet-style -vet-semicolon -vet-tabs -vet-atomic-access"
 
 default:
 	@just --list
