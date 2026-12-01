@@ -1,6 +1,7 @@
 package main
 
 import "core:c"
+import "core:container/lru"
 import "core:fmt"
 import "core:math"
 import "core:os"
@@ -208,11 +209,15 @@ entry_icon :: proc(entry: os.File_Info) -> Icon {
 	return .File
 }
 
+TEXT_CACHE_LIMIT :: 512
+
 Painter :: struct {
 	renderer:          ^sdl.Renderer,
 	engine:            ^ttf.TextEngine,
 	font:              ^ttf.Font,
-	slots:             [dynamic]^ttf.Text,
+	text_generation:   u32,
+	texts:             lru.Cache(string, ^ttf.Text),
+	evicted:           [dynamic]^ttf.Text,
 	icons:             [Icon]^sdl.Texture,
 	large_icons:       [Icon]^sdl.Texture,
 	large_icon_scale:  f32,
@@ -299,9 +304,20 @@ painter_destroy :: proc(p: ^Painter) {
 		if icon != nil {sdl.DestroyTexture(icon)}
 	}
 	for texture in p.large_icons {if texture != nil {sdl.DestroyTexture(texture)}}
-	for text in p.slots {ttf.DestroyText(text)}
-	delete(p.slots)
+	lru.destroy(&p.texts, true)
+	painter_flush_evicted(p)
+	delete(p.evicted)
 	text_widths_destroy()
+}
+
+painter_text_evict :: proc(key: string, value: ^ttf.Text, user_data: rawptr) {
+	delete(key)
+	append(&(cast(^Painter)user_data).evicted, value)
+}
+
+painter_flush_evicted :: proc(p: ^Painter) {
+	for text in p.evicted {ttf.DestroyText(text)}
+	clear(&p.evicted)
 }
 
 // Shaping dominates label fitting, and rows repeat the same labels every frame.
@@ -608,7 +624,17 @@ paint :: proc(p: ^Painter, commands: clay.ClayArray(clay.RenderCommand), width, 
 		),
 	)
 	sdl_check(sdl.RenderClear(p.renderer))
-	used := 0
+	if p.texts.capacity == 0 {
+		lru.init(&p.texts, TEXT_CACHE_LIMIT)
+		p.texts.on_remove = painter_text_evict
+		p.texts.on_remove_user_data = p
+	}
+	generation := ttf.GetFontGeneration(p.font)
+	if p.text_generation != generation {
+		lru.clear(&p.texts, true)
+		painter_flush_evicted(p)
+		p.text_generation = generation
+	}
 	clips := make([dynamic]sdl.Rect, context.temp_allocator)
 	for i in 0 ..< commands.length {
 		cmd := commands.internalArray[i]
@@ -648,26 +674,18 @@ paint :: proc(p: ^Painter, commands: clay.ClayArray(clay.RenderCommand), width, 
 		case .Text:
 			data := cmd.renderData.text
 			value := string(data.stringContents.chars[:data.stringContents.length])
-			if used == len(p.slots) {
-				text := ttf.CreateText(p.engine, p.font, raw_data(value), uint(len(value)))
+			if value == "" {continue}
+			text, ok := lru.get(&p.texts, value)
+			if !ok {
+				text = ttf.CreateText(p.engine, p.font, raw_data(value), uint(len(value)))
 				assert(text != nil, string(sdl.GetError()))
-				append(&p.slots, text)
-			} else if string(cast(cstring)p.slots[used].text) != value {
-				// Unchanged slots keep their shaped layout between frames.
-				sdl_check(ttf.SetTextString(p.slots[used], raw_data(value), uint(len(value))))
+				lru.set(&p.texts, strings.clone(value), text)
 			}
 			color := data.textColor
 			sdl_check(
-				ttf.SetTextColor(
-					p.slots[used],
-					u8(color[0]),
-					u8(color[1]),
-					u8(color[2]),
-					u8(color[3]),
-				),
+				ttf.SetTextColor(text, u8(color[0]), u8(color[1]), u8(color[2]), u8(color[3])),
 			)
-			sdl_check(ttf.DrawRendererText(p.slots[used], math.round(b.x), math.round(b.y)))
-			used += 1
+			sdl_check(ttf.DrawRendererText(text, math.round(b.x), math.round(b.y)))
 		case .ScissorStart:
 			parent := sdl.Rect{0, 0, width, height}
 			if len(clips) > 0 {parent = clips[len(clips) - 1]}
@@ -697,8 +715,6 @@ paint :: proc(p: ^Painter, commands: clay.ClayArray(clay.RenderCommand), width, 
 		}
 	}
 	assert(len(clips) == 0)
-	for used < len(p.slots) {
-		ttf.DestroyText(pop(&p.slots))
-	}
 	sdl_check(sdl.RenderPresent(p.renderer))
+	painter_flush_evicted(p)
 }

@@ -1,6 +1,7 @@
 #+build linux
 package main
 
+import "core:container/lru"
 import "core:fmt"
 import "core:os"
 import "core:strings"
@@ -318,16 +319,16 @@ large_directory_layout :: proc(t: ^testing.T) {
 		}
 		testing.expect(t, file_selection, "the selected file must have a visible highlight")
 		paint(&p, commands, 960, 640)
-		testing.expect(t, len(p.slots) <= 4 * g.rows + min(g.rows, len(b.places.entries)) + 11)
+		testing.expect(t, p.texts.count <= TEXT_CACHE_LIMIT)
 	}
-	// Reusing text slots after content changes must not retain old labels.
+	// Reusing cached text entries after content changes must render new labels.
 	b.entries[b.visible[b.first]].name = "changed.txt"
 	paint(&p, layout(&b, g, &p), 960, 640)
-	found := false
-	for slot in p.slots {
-		if string(cast(cstring)slot.text) == "changed.txt" {found = true}
-	}
-	testing.expect(t, found, "the changed filename must appear in the rendered text")
+	testing.expect(
+		t,
+		lru.exists(&p.texts, "changed.txt"),
+		"the changed filename must appear in the rendered text",
+	)
 
 	// The autoscroll marker stays at the click point without moving the list.
 	x, y := g.sidebar + 100, g.list_top + 100
@@ -378,7 +379,7 @@ large_directory_layout :: proc(t: ^testing.T) {
 		testing.expect(t, has_file_name, "file names must remain visible in a narrow window")
 		testing.expect(t, has_type, "file types must appear in their own column")
 		paint(&p, commands, size[0], size[1])
-		testing.expect(t, len(p.slots) <= 4 * g.rows + min(g.rows, len(b.places.entries)) + 11)
+		testing.expect(t, p.texts.count <= TEXT_CACHE_LIMIT)
 	}
 	verify_disk_usage_layout(t, &p)
 	// Extra rows must not change the viewport or move the footer.

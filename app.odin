@@ -211,13 +211,13 @@ run :: proc() -> int {
 					if sdl.GetWindowSurfaceVSync(window, &surface_vsync) {vsync = surface_vsync}
 				}
 				fmt.printfln(
-					"rendered %dx%d at scale %.2f with %s; vsync=%d; %d visible text slots; font=%.2fpt",
+					"rendered %dx%d at scale %.2f with %s; vsync=%d; %d cached texts; font=%.2fpt",
 					width,
 					height,
 					scale,
 					string(sdl.GetRendererName(renderer)),
 					vsync,
-					len(painter.slots),
+					painter.texts.count,
 					font_points,
 				)
 				break
