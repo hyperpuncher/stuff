@@ -153,6 +153,7 @@ web_frame :: proc "c" () -> i32 {
 			b.icons,
 		)
 		g.transfers = file_transfers_height(b, g)
+		if b.reveal {view_reveal(b, g); b.reveal = false}
 		web.geometry = g
 		if b.icons {painter_load_large_icons(p, scale)}
 		commands := layout(b, g, p)

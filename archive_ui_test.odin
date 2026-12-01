@@ -237,3 +237,40 @@ verify_archive_dialog_rendering :: proc(t: ^testing.T, p: ^Painter) {
 		testing.expect(t, !sdl.TextInputActive(window))
 	}
 }
+
+@(test)
+extract_focuses_and_reveals_created_directory :: proc(t: ^testing.T) {
+	if !sdl.Init({.VIDEO}) {testing.fail_now(t, string(sdl.GetError()))}
+	defer sdl.Quit()
+	root := archive_test_root(t, "stuff-extract-focus-")
+	defer delete(root)
+	defer os.remove_all(root)
+	source := fmt.aprintf("%s/note.txt", root)
+	archive := fmt.aprintf("%s/bundle.zip", root)
+	other := fmt.aprintf("%s/other", root)
+	defer {delete(source); delete(archive); delete(other)}
+	testing.expect(t, os.write_entire_file(source, "hello") == nil)
+	testing.expect(t, os.make_directory(other) == nil)
+	pack := archive_test_job(.Compress, source, root, archive, .Zip)
+	file_operation_run(pack)
+	testing.expect_value(t, pack.failed, 0)
+	file_operation_destroy(pack)
+
+	b: Browser
+	defer browser_destroy(&b)
+	testing.expect(t, browser_load(&b, root) == nil)
+	b.storage = storage_start(root)
+	if b.storage == nil {testing.fail_now(t, "cannot start storage")}
+	testing.expect(t, archive_extract_start(&b, archive, root))
+	file_history_test_wait(t, &b)
+	testing.expect(t, b.reveal)
+	testing.expect_value(t, b.entries[b.visible[b.selected]].name, "bundle")
+	b.reveal = false
+
+	// Navigating away before completion must not hijack the active folder.
+	testing.expect(t, archive_extract_start(&b, archive, root))
+	testing.expect(t, browser_navigate(&b, other) == nil)
+	file_history_test_wait(t, &b)
+	testing.expect_value(t, b.path, other)
+	testing.expect(t, !b.reveal)
+}

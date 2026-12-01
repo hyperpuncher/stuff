@@ -142,14 +142,19 @@ file_operation_apply :: proc(b: ^Browser, op: ^File_Operation) -> bool {
 		size_cache_invalidate(b, op.target, descendants = false)
 		size_cache_invalidate(b, op.destination)
 	}
-	renamed_target := ""
+	focus_target := ""
 	if op.kind == .Rename && len(b.visible) > 0 {
 		changes := op.history == .Record ? op.changes : op.applied
 		for change in changes {
 			from, to := change.path, change.alternate
 			if op.history == .Undo {from, to = to, from}
-			if b.entries[b.visible[b.selected]].fullpath == from {renamed_target = to; break}
+			if b.entries[b.visible[b.selected]].fullpath == from {focus_target = to; break}
 		}
+	} else if op.kind == .Extract &&
+	   op.history == .Record &&
+	   op.failed == 0 &&
+	   len(op.changes) > 0 {
+		focus_target = op.changes[0].path
 	}
 	refresh := b.path == op.target
 	for changes in ([?][dynamic]File_Change{op.changes, op.applied}) {
@@ -167,7 +172,7 @@ file_operation_apply :: proc(b: ^Browser, op: ^File_Operation) -> bool {
 	// Refresh only the affected folder. Completion must not change navigation.
 	if b.path == TRASH_PATH {_ = trash_view_request(b)} else if refresh {
 		location := browser_location(b)
-		selected_target := renamed_target
+		selected_target := focus_target
 		if op.failed == 0 && b.header.edit.waiting == op {selected_target = op.destination}
 		if selected_target != "" {
 			delete(location.selected_name)
@@ -178,7 +183,10 @@ file_operation_apply :: proc(b: ^Browser, op: ^File_Operation) -> bool {
 		cursor := b.selected
 		if err := browser_load(b, b.path); err != nil {
 			browser_message(b, fmt.tprintf("cannot refresh folder: %v", err))
-		} else {browser_restore_location(b, location, cursor)}
+		} else {
+			browser_restore_location(b, location, cursor)
+			if selected_target != "" {b.reveal = true}
+		}
 	}
 	if cancelled {browser_message(b, "operation cancelled")}
 	if op.kind == .Empty_Trash {

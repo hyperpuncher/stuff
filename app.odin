@@ -195,6 +195,7 @@ run :: proc() -> int {
 				b.icons,
 			)
 			g.transfers = file_transfers_height(&b, g)
+			if b.reveal {view_reveal(&b, g); b.reveal = false}
 			if b.icons {painter_load_large_icons(&painter, scale)}
 			preview_prepare(b.previews, &b, g)
 			commands := layout(&b, g, &painter)

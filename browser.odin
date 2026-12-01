@@ -72,6 +72,7 @@ Browser :: struct {
 	transfer_first:         int,
 	archive_requests:       [dynamic]Archive_Request,
 	undo_files, redo_files: [dynamic]File_Batch,
+	reveal:                 bool,
 	pending_trash:          ^File_Operation,
 	trash_requested:        bool,
 }
