@@ -1,6 +1,7 @@
 package main
 
 import "core:fmt"
+import "core:math"
 import "core:time"
 import clay "vendor/clay"
 import sdl "vendor:sdl3"
@@ -157,7 +158,15 @@ label :: proc(value: string, color: clay.Color, font_size: f32) {
 	clay.Text(value, {textColor = color, fontSize = u16(font_size), wrapMode = .None})
 }
 
-icon_size :: proc(kind: Icon) -> f32 {return kind == .Unmount || kind == .Close ? 12 : 18}
+icon_size :: proc(kind: Icon) -> f32 {
+	#partial switch kind {
+	case .Unmount, .Close:
+		return 12
+	case .SortAscending, .SortDescending:
+		return 14
+	}
+	return 18
+}
 
 // A supplied rotation angle must outlive the layout's render commands.
 icon_element :: proc(p: ^Painter, kind: Icon, scale: f32, rotation: ^f64 = nil) {
@@ -222,11 +231,13 @@ table_header :: proc(b: ^Browser, g: Geometry, p: ^Painter) {
 			}
 			for name, column in names {
 				id := clay.ID("column", u32(column))
-				if clay.UI(id)({layout = column_layout(g, column)}) {
+				col := column_layout(g, column)
+				col.childGap = u16(6 * g.scale)
+				if clay.UI(id)({layout = col}) {
 					if column == .Name {
 						// Align the heading with filenames, after the file icon.
 						if clay.UI()(
-						{layout = {sizing = {width = clay.SizingFixed(18 * g.scale)}}},
+						{layout = {sizing = {width = clay.SizingFixed(24 * g.scale)}}},
 						) {}
 					}
 					color := theme.muted
@@ -235,7 +246,9 @@ table_header :: proc(b: ^Browser, g: Geometry, p: ^Painter) {
 					if column == b.sort_column {
 						kind: Icon = .SortAscending
 						if b.descending {kind = .SortDescending}
-						icon_element(p, kind, g.scale)
+						if clay.UI()({layout = {padding = {top = u16(math.round(2 * g.scale))}}}) {
+							icon_element(p, kind, g.scale)
+						}
 					}
 				}
 			}
