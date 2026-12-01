@@ -308,7 +308,7 @@ size_worker :: proc(s: ^Size_Service) {
 					generation = request.generation,
 					pending = 1,
 					ok = true,
-					memory = {minimum_block_size = 64 * mem.Kilobyte},
+					memory = {minimum_block_size = 64 * mem.Kilobyte, flags = {.Single_Thread}},
 				}
 				scan.seen.allocator = vmem.arena_allocator(&scan.memory)
 				scan.children.allocator = vmem.arena_allocator(&scan.memory)

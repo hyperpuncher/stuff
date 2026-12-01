@@ -355,8 +355,8 @@ preview_pending :: proc(s: ^Preview_Service) -> bool {
 preview_poll :: proc(s: ^Preview_Service, renderer: ^sdl.Renderer) -> bool {
 	if s == nil {return false}
 	changed := false
-	// Bound texture uploads per frame; pending results prevent an idle wait.
-	for _ in 0 ..< 2 {
+	// Bound texture uploads per frame; drain stale or empty results without waiting.
+	for uploads := 0; uploads < 2; {
 		sync.mutex_lock(&s.mutex)
 		if len(s.results) == 0 {sync.mutex_unlock(&s.mutex); break}
 		result := s.results[0]
@@ -380,6 +380,7 @@ preview_poll :: proc(s: ^Preview_Service, renderer: ^sdl.Renderer) -> bool {
 		if cached.texture != nil {sdl.DestroyTexture(cached.texture)}
 		s.bytes += bytes - cached.bytes
 		cached.texture, cached.bytes = texture, bytes
+		uploads += 1
 	}
 	return changed
 }

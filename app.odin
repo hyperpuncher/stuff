@@ -150,7 +150,9 @@ run :: proc() -> int {
 		dirty = browser_message_update(&b, sdl.GetTicks()) || dirty
 		dirty = archive_prompt_update(&b) || dirty
 		path_edit_sync_input(&b.header.edit, window, &password_input)
-		if dirty {
+		hidden :=
+			shown && !smoke && sdl.GetWindowFlags(window) & {.HIDDEN, .MINIMIZED, .OCCLUDED} != {}
+		if dirty && !hidden {
 			width, height: c.int
 			scale := sdl.GetWindowDisplayScale(window)
 			if scale <= 0 {scale = 1}
