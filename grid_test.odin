@@ -119,11 +119,24 @@ grid_hl_keys_move_horizontally_while_preserving_other_bindings :: proc(t: ^testi
 	testing.expect(t, handle_event(&b, &event, g, &running))
 	testing.expect_value(t, b.selected, g.stride - 1)
 	testing.expect_value(t, len(b.marks), 2)
-	// Ctrl+h still toggles hidden files in icon view.
+	// Ctrl+h toggles hidden files in icon view once per press; Alt/Gui chords are ignored.
 	event.key.mod = sdl.KMOD_CTRL
 	testing.expect(t, handle_event(&b, &event, g, &running))
 	testing.expect(t, b.show_hidden)
 	testing.expect_value(t, len(b.visible), 9)
+	event.key.repeat = true
+	testing.expect(t, !handle_event(&b, &event, g, &running))
+	testing.expect(t, b.show_hidden)
+	event.key.repeat = false
+	for chord in ([?]struct {
+			key: sdl.Keycode,
+			mod: sdl.Keymod,
+		}{{sdl.K_H, sdl.KMOD_ALT}, {sdl.K_L, sdl.KMOD_GUI}}) {
+		selected := b.selected
+		event.key.key, event.key.mod = chord.key, chord.mod
+		testing.expect(t, !handle_event(&b, &event, g, &running))
+		testing.expect_value(t, b.selected, selected)
+	}
 	// Focusing the sidebar restores l-to-open (without repeat) even while the main pane is a grid.
 	b.places.focused, b.places.selected = true, 0
 	event.key = {

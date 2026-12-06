@@ -139,6 +139,7 @@ handle_input :: proc(
 	case .WINDOW_EXPOSED, .WINDOW_PIXEL_SIZE_CHANGED, .WINDOW_DISPLAY_SCALE_CHANGED:
 		return true, nil
 	case .KEY_DOWN:
+		if event.key.mod & (sdl.KMOD_ALT | sdl.KMOD_GUI) != {} {return false, nil}
 		ctrl := event.key.mod & sdl.KMOD_CTRL != {}
 		if ctrl && (event.key.key == sdl.K_1 || event.key.key == sdl.K_2) {
 			return !event.key.repeat && view_set_icons(b, event.key.key == sdl.K_2), nil
@@ -150,6 +151,7 @@ handle_input :: proc(
 			return true, nil
 		}
 		if ctrl && event.key.key == sdl.K_H {
+			if event.key.repeat {return false, nil}
 			b.show_hidden = !b.show_hidden
 			browser_filter(b)
 			view_reveal(b, g)
