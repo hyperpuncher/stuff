@@ -83,6 +83,61 @@ grid_navigation_selection_and_folder_targets :: proc(t: ^testing.T) {
 	testing.expect(t, !b.selection_drag.active)
 }
 
+@(test)
+grid_hl_keys_move_horizontally_while_preserving_other_bindings :: proc(t: ^testing.T) {
+	if !testing.expect(t, sdl.Init({.EVENTS})) {return}
+	defer sdl.Quit()
+	root, err := os.make_directory_temp("/tmp", "stuff-grid-hl-", context.allocator)
+	if err != nil {testing.fail_now(t, "cannot create grid fixture")}
+	defer delete(root)
+	defer os.remove_all(root)
+	testing.expect(t, os.write_entire_file(fmt.tprintf("%s/.secret", root), "x") == nil)
+	for i in 0 ..< 8 {testing.expect(t, os.make_directory(fmt.tprintf("%s/dir-%02d", root, i)) == nil)}
+	b: Browser
+	defer browser_destroy(&b)
+	testing.expect(t, browser_load(&b, root) == nil)
+	places_add(&b.places, {label = "dir-00", path = fmt.tprintf("%s/dir-00", root)})
+	_ = view_set_icons(&b, true)
+	g, running := geometry(960, 640, 1, icons = true), true
+	// l and h move right and left in icon view, including on key repeat and across row wraps.
+	event := sdl.Event {
+		key = {type = .KEY_DOWN, key = sdl.K_L},
+	}
+	testing.expect(t, handle_event(&b, &event, g, &running))
+	testing.expect_value(t, b.path, root)
+	testing.expect_value(t, b.selected, 1)
+	event.key.repeat = true
+	for _ in 0 ..< g.stride {testing.expect(t, handle_event(&b, &event, g, &running))}
+	testing.expect_value(t, b.selected, g.stride + 1)
+	event.key.key = sdl.K_H
+	testing.expect(t, handle_event(&b, &event, g, &running))
+	testing.expect_value(t, b.path, root)
+	testing.expect_value(t, b.selected, g.stride)
+	event.key.repeat = false
+	// Shift+h extends the selection horizontally.
+	event.key.mod = sdl.KMOD_SHIFT
+	testing.expect(t, handle_event(&b, &event, g, &running))
+	testing.expect_value(t, b.selected, g.stride - 1)
+	testing.expect_value(t, len(b.marks), 2)
+	// Ctrl+h still toggles hidden files in icon view.
+	event.key.mod = sdl.KMOD_CTRL
+	testing.expect(t, handle_event(&b, &event, g, &running))
+	testing.expect(t, b.show_hidden)
+	testing.expect_value(t, len(b.visible), 9)
+	// Focusing the sidebar restores l-to-open (without repeat) even while the main pane is a grid.
+	b.places.focused, b.places.selected = true, 0
+	event.key = {
+		type   = .KEY_DOWN,
+		key    = sdl.K_L,
+		repeat = true,
+	}
+	testing.expect(t, !handle_event(&b, &event, g, &running))
+	event.key.repeat = false
+	testing.expect(t, handle_event(&b, &event, g, &running))
+	testing.expect(t, !b.places.focused)
+	testing.expect_value(t, b.path, fmt.tprintf("%s/dir-00", root))
+}
+
 verify_grid_rendering :: proc(t: ^testing.T, p: ^Painter) {
 	b: Browser
 	defer browser_destroy(&b)

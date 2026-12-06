@@ -89,15 +89,16 @@ selection_key :: proc(
 	selected: ^int,
 	count, rows: int,
 	stride: int = 1,
+	grid := false,
 ) -> bool {
 	switch key {
 	case sdl.K_UP, sdl.K_K:
 		selected^ -= max(1, stride)
 	case sdl.K_DOWN, sdl.K_J:
 		selected^ += max(1, stride)
-	case sdl.K_LEFT, sdl.K_RIGHT:
-		if stride <= 1 {return false}
-		selected^ += key == sdl.K_LEFT ? -1 : 1
+	case sdl.K_LEFT, sdl.K_RIGHT, sdl.K_H, sdl.K_L:
+		if !grid {return false}
+		selected^ += key == sdl.K_LEFT || key == sdl.K_H ? -1 : 1
 	case sdl.K_HOME:
 		selected^ = 0
 	case sdl.K_END:
@@ -148,6 +149,12 @@ handle_input :: proc(
 			file_history_start(b, shift)
 			return true, nil
 		}
+		if ctrl && event.key.key == sdl.K_H {
+			b.show_hidden = !b.show_hidden
+			browser_filter(b)
+			view_reveal(b, g)
+			return true, nil
+		}
 		if !b.places.focused {
 			key := event.key.key
 			copy := ctrl && (key == sdl.K_C || key == sdl.K_INSERT && !shift)
@@ -166,10 +173,11 @@ handle_input :: proc(
 			}
 			if key == sdl.K_ESCAPE {selection_clear(b); return true, nil}
 		}
+		grid := !b.places.focused && g.grid
 		if event.key.repeat &&
 		   (event.key.key == sdl.K_TAB ||
 				   event.key.key == sdl.K_RETURN ||
-				   event.key.key == sdl.K_L) {return false, nil}
+				   event.key.key == sdl.K_L && !grid) {return false, nil}
 		if event.key.key == sdl.K_TAB {
 			b.places.focused = !b.places.focused
 			if b.places.focused {
@@ -187,7 +195,14 @@ handle_input :: proc(
 			selected, count = &b.places.selected, len(b.places.entries)
 			rows = places_geometry(g).rows
 		}
-		if selection_key(event.key.key, selected, count, rows, b.places.focused ? 1 : g.stride) {
+		if selection_key(
+			event.key.key,
+			selected,
+			count,
+			rows,
+			b.places.focused ? 1 : g.stride,
+			grid,
+		) {
 			if b.places.focused {places_reveal(&b.places, rows)} else {view_reveal(b, g)}
 			if !b.places.focused {
 				if shift {selection_extend(b, b.selected, ctrl)} else if ctrl {b.anchor = b.selected} else {selection_single(b, b.selected)}
@@ -213,15 +228,8 @@ handle_input :: proc(
 				return true, place_open(b, b.places.selected)
 			}
 			if !archive_extract_selection(b) {err = browser_enter(b)}
-		case sdl.K_BACKSPACE:
+		case sdl.K_BACKSPACE, sdl.K_H:
 			err = browser_parent(b)
-		case sdl.K_H:
-			if event.key.mod & sdl.KMOD_CTRL != {} {
-				b.show_hidden = !b.show_hidden
-				browser_filter(b)
-			} else {
-				err = browser_parent(b)
-			}
 		case:
 			return false, nil
 		}
