@@ -1,3 +1,4 @@
+/.agents/
 /.playwright-cli/
 /build/
 /vendor/clay/wasm/
