@@ -70,10 +70,23 @@ jobs:
         shell: bash
     steps:
       - name: install package tools and dependencies
-        run: pacman -Syu --noconfirm --needed git just odin dbus fontconfig glib2 libarchive hicolor-icon-theme sdl3 sdl3_image sdl3_ttf systemd-libs udisks2 wayland ttf-dejavu namcap desktop-file-utils zstd
+        run: pacman -Syu --noconfirm --needed clang git just dbus fontconfig glib2 libarchive hicolor-icon-theme sdl3 sdl3_image sdl3_ttf systemd-libs udisks2 wayland ttf-dejavu namcap desktop-file-utils zstd
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - uses: laytan/setup-odin@v2
+        with:
+          token: ${{ github.token }}
+          release: dev-2026-12
+      - name: install Odin and build vendor stb libraries
+        run: |
+          root=$(odin root)
+          if [[ ! -f $root/vendor/stb/lib/stb_image.a ]]; then
+            bash "$root/vendor/stb/src/build_stb.sh" unix
+          fi
+          mv "${root%/}" /opt/odin
+          chmod -R a+rX /opt/odin
+          ln -s /opt/odin/odin /usr/local/bin/odin
       - name: build and check AUR packages
         run: |
           useradd --create-home builder

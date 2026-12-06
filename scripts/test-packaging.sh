@@ -20,7 +20,12 @@ makepkg --dir "$out/stuff-bin" --force --noconfirm
 source="$out/stuff-git/src/stuff"
 mkdir -p "$source"
 tar --exclude='./.git' --exclude='./build' -cf - . | tar -xf - -C "$source"
-makepkg --dir "$out/stuff-git" --noextract --force --noconfirm
+git_makepkg_flags=(--dir "$out/stuff-git" --noextract --force --noconfirm)
+if ! pacman -T 'odin>=dev_2026_12' >/dev/null 2>&1; then
+	# Allow testing against a newer Odin outside pacman while Arch's package lags.
+	git_makepkg_flags+=(--nodeps)
+fi
+makepkg "${git_makepkg_flags[@]}"
 
 for package in stuff-bin stuff-git; do
 	directory="$out/$package"

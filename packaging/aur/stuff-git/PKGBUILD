@@ -12,7 +12,7 @@ optdepends=('polkit-agent: authentication prompts for protected storage operatio
 	'xdg-desktop-portal: application chooser and desktop font settings')
 provides=("stuff=$pkgver")
 conflicts=('stuff')
-makedepends=('git' 'just' 'odin>=dev_2026_10')
+makedepends=('git' 'just' 'odin>=dev_2026_12')
 options=('!debug')
 source=("stuff::git+$url.git#branch=main")
 sha256sums=('SKIP')
