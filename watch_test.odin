@@ -139,14 +139,14 @@ watch_only_tracks_the_active_directory_and_parent :: proc(t: ^testing.T) {
 	watch_test_ready(t, &b)
 	watch_test_registered(t, b.watch, root)
 	{
-		sync.mutex_guard(&b.watch.mutex)
+		sync.guard(&b.watch.mutex)
 		testing.expect_value(t, len(b.watch.directories), 2)
 		testing.expect(t, a in b.watch.paths && root in b.watch.paths)
 	}
 	testing.expect(t, tab_switch(&b, 1) == nil)
 	watch_test_ready(t, &b)
 	{
-		sync.mutex_guard(&b.watch.mutex)
+		sync.guard(&b.watch.mutex)
 		testing.expect_value(t, len(b.watch.directories), 2)
 		testing.expect(t, other in b.watch.paths && a not_in b.watch.paths)
 	}

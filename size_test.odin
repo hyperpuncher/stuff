@@ -111,7 +111,7 @@ directory_sizes_keep_cached_totals_on_reopen_and_reject_old_results :: proc(t: ^
 	testing.expect(t, browser_load(&b, root) == nil)
 	// A result already queued before reload must not restore the stale total.
 	{
-		sync.mutex_guard(&b.size_service.mutex)
+		sync.guard(&b.size_service.mutex)
 		append(
 			&b.size_service.results,
 			Size_Result {

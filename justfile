@@ -27,11 +27,11 @@ check-packaging:
 	desktop-file-validate assets/stuff.desktop
 
 check:
-	odin check . {{vet_flags}} -vet-packages=main
-	odin check . -target:wasi_wasm32 {{vet_flags}} -vet-packages=main
+	odin check . {{vet_flags}} -vet-packages:main
+	odin check . -target:wasi_wasm32 {{vet_flags}} -vet-packages:main
 
 check-arm:
-	odin check . {{vet_flags}} -vet-packages=main -target:linux_arm64
+	odin check . {{vet_flags}} -vet-packages:main -target:linux_arm64
 
 test: _dirs
 	SDL_VIDEODRIVER=dummy SDL_RENDER_DRIVER=software odin test . -out:build/stuff-tests -define:ODIN_TEST_THREADS=1 -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true

@@ -300,7 +300,7 @@ preview_prepare :: proc(s: ^Preview_Service, b: ^Browser, g: Geometry) {
 	}
 	// Rebuild the bounded queue in view order. Claimed requests stay pending.
 	// This also frees queue slots held by old preload jobs after a scroll.
-	sync.mutex_guard(&s.mutex)
+	sync.guard(&s.mutex)
 	for request in s.queue {
 		if cached, exists := &s.cache[request.path]; exists && cached.id == request.id {
 			cached.pending = false
@@ -348,7 +348,7 @@ preview_texture :: proc(s: ^Preview_Service, path: string) -> ^sdl.Texture {
 
 preview_pending :: proc(s: ^Preview_Service) -> bool {
 	if s == nil {return false}
-	sync.mutex_guard(&s.mutex)
+	sync.guard(&s.mutex)
 	return len(s.results) > 0
 }
 

@@ -146,7 +146,7 @@ watch_path :: proc(w: ^Watch_Service, path: string, trash := false) -> bool {
 	dir, err := directory_open(path)
 	if err != nil {return false}
 	defer os.close(dir)
-	sync.mutex_guard(&w.mutex)
+	sync.guard(&w.mutex)
 	if trash ? !w.trash : !watch_needed(w, path) {return false}
 	if watch_add(w, path, linux.Fd(os.fd(dir)), trash) {return true}
 	if !w.warned {w.warning, w.warned = true, true; watch_wake(w)}
@@ -176,7 +176,7 @@ watch_register_trash :: proc(w: ^Watch_Service) {
 	if err != nil {return}
 	defer trash_roots_destroy(&roots)
 	{
-		sync.mutex_guard(&w.mutex)
+		sync.guard(&w.mutex)
 		for root in w.trash_roots {delete(root)}
 		clear(&w.trash_roots)
 		for root in roots {
@@ -235,7 +235,7 @@ watch_read :: proc(w: ^Watch_Service, batch: ^Watch_Result) {
 	// Kernel records and their name padding are aligned to four bytes.
 	buffer: [2048]u64
 	bytes := mem.slice_to_bytes(buffer[:])
-	sync.mutex_guard(&w.mutex)
+	sync.guard(&w.mutex)
 	for reads := 0; reads < 8; reads += 1 {
 		n, err := linux.read(w.fd, bytes)
 		if err == .EINTR {continue}

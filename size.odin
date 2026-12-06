@@ -116,7 +116,7 @@ size_cancel :: proc(b: ^Browser) {
 	b.size_generation += 1
 	if b.size_service == nil {return}
 	sync.atomic_store(&b.size_service.generation, b.size_generation)
-	sync.mutex_guard(&b.size_service.mutex)
+	sync.guard(&b.size_service.mutex)
 	for request in b.size_service.queue {delete(request.path)}
 	clear(&b.size_service.queue)
 }
@@ -296,7 +296,7 @@ size_worker :: proc(s: ^Size_Service) {
 		wake_drain(s.wake)
 		size_complete(s)
 		{
-			sync.mutex_guard(&s.mutex)
+			sync.guard(&s.mutex)
 			for !sync.atomic_load(&s.stop) && len(s.queue) > 0 && size_has_room(s) {
 				request := s.queue[0]
 				ordered_remove(&s.queue, 0)
@@ -371,7 +371,7 @@ size_task :: proc(task: thread.Task) {
 // A successful submission transfers the FD to the task. Otherwise scan locally.
 size_split :: proc(scan: ^Size_Scan, fd: linux.Fd, device: u64, child: ^Size_Child) -> bool {
 	s := scan.service
-	sync.mutex_guard(&s.mutex)
+	sync.guard(&s.mutex)
 	// Give visible roots priority over more tasks from a large folder.
 	if !size_scan_current(scan) || len(s.queue) > 0 || !size_has_room(s) {return false}
 	job := new(Size_Task)
@@ -390,7 +390,7 @@ size_child_begin :: proc(scan: ^Size_Scan, name: string) -> ^Size_Child {
 	}
 	s.children += 1
 	sync.mutex_unlock(&s.mutex)
-	sync.mutex_guard(&scan.mutex)
+	sync.guard(&scan.mutex)
 	child := new(Size_Child, vmem.arena_allocator(&scan.memory))
 	child.path, child.ok = fmt.aprintf("%s/%s", strings.trim_suffix(scan.path, "/"), name), true
 	append(&scan.children, child)
@@ -399,7 +399,7 @@ size_child_begin :: proc(scan: ^Size_Scan, name: string) -> ^Size_Child {
 
 size_child_add :: proc(scan: ^Size_Scan, child: ^Size_Child, bytes: i64, ok: bool) {
 	if child == nil {return}
-	sync.mutex_guard(&scan.mutex)
+	sync.guard(&scan.mutex)
 	child.bytes += bytes
 	child.ok = child.ok && ok
 }

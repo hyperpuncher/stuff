@@ -180,7 +180,7 @@ file_manager_worker :: proc(manager: ^File_Manager) {
 }
 
 file_manager_take :: proc(manager: ^File_Manager) -> [dynamic]File_Manager_Request {
-	sync.mutex_guard(&manager.mutex)
+	sync.guard(&manager.mutex)
 	requests := manager.requests
 	manager.requests = nil
 	return requests

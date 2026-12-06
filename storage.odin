@@ -122,7 +122,7 @@ storage_submit :: proc(s: ^Storage, op: ^Disk_Operation) {
 }
 
 storage_take :: proc(s: ^Storage) -> [dynamic]Storage_Result {
-	sync.mutex_guard(&s.mutex)
+	sync.guard(&s.mutex)
 	results := s.results
 	s.results = nil
 	return results
