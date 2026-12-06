@@ -536,11 +536,11 @@ export async function start(canvas, url = "stuff.wasm") {
 		button(EVENT.MOUSE_BUTTON_UP, e);
 		if (e.button !== 0) e.preventDefault();
 	});
-	// The side buttons are back and forward in the app. Keep the browser from
-	// also leaving the page: browsers navigate on mousedown, mouseup, or auxclick.
+	// Middle and side buttons belong to the app. Keep the browser from
+	// starting autoscroll or leaving the page on mousedown, mouseup, or auxclick.
 	for (const type of ["mousedown", "mouseup", "auxclick"]) {
 		canvas.addEventListener(type, (e) => {
-			if (e.button === 3 || e.button === 4) e.preventDefault();
+			if (e.button === 1 || e.button === 3 || e.button === 4) e.preventDefault();
 		});
 	}
 	canvas.addEventListener("pointerleave", () => send(EVENT.WINDOW_MOUSE_LEAVE));

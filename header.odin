@@ -71,17 +71,21 @@ header_target :: proc(h: ^Header, x, y: f32) -> u32 {
 	return 0
 }
 
-header_click :: proc(b: ^Browser, x, y: f32) -> (handled: bool, err: os.Error) {
+header_click :: proc(b: ^Browser, x, y: f32, new_tab := false) -> (handled: bool, err: os.Error) {
 	h := &b.header
-	if view_button_hit(b, x, y) {return view_set_icons(b, !b.icons), nil}
+	if !new_tab && view_button_hit(b, x, y) {return view_set_icons(b, !b.icons), nil}
 	target := header_target(h, x, y)
 	if target == 0 {return false, nil}
-	if target == clay.ID("copy_path").id {header_copy(b); return true, nil}
+	if target == clay.ID("copy_path").id {
+		if new_tab {return false, nil}
+		header_copy(b)
+		return true, nil
+	}
 	for crumb, i in h.crumbs {
-		if target == clay.ID("crumb", u32(i)).id {
-			b.places.focused = false
-			return true, browser_navigate(b, h.path[:crumb.end])
-		}
+		if target != clay.ID("crumb", u32(i)).id {continue}
+		if new_tab {return true, tab_open(b, h.path[:crumb.end], activate = false)}
+		b.places.focused = false
+		return true, browser_navigate(b, h.path[:crumb.end])
 	}
 	return false, nil
 }

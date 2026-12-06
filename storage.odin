@@ -299,6 +299,7 @@ storage_apply :: proc(b: ^Browser, result: Storage_Result) -> bool {
 			if !found {lost = true; break}
 		}
 		changed := places_disks(&b.places, result.disks[:])
+		if changed && b.autoscroll.places {b.autoscroll.target = 0}
 		if lost {
 			if err := browser_navigate(b, "/");
 			   err != nil {browser_message(b, fmt.tprintf("cannot read folder: %v", err))}
@@ -311,6 +312,9 @@ storage_apply :: proc(b: ^Browser, result: Storage_Result) -> bool {
 		if op.error != "" {
 			verb := op.unmount ? "unmount" : "mount"
 			browser_message(b, fmt.tprintf("cannot %s %s: %s", verb, op.device, op.error))
+		} else if op.new_tab {
+			if err := tab_open(b, op.mountpoint, activate = false);
+			   err != nil {browser_message(b, fmt.tprintf("cannot read folder: %v", err))}
 		} else if b.path == op.origin {
 			target := op.mountpoint
 			if op.unmount {target = "/"}

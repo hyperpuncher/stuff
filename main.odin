@@ -8,7 +8,7 @@ import sdl "vendor:sdl3"
 
 handle_event :: proc(b: ^Browser, event: ^sdl.Event, g: Geometry, running: ^bool) -> bool {
 	autoscroll_stopped := false
-	if b.autoscroll.active || b.autoscroll.folder > 0 {
+	if b.autoscroll.active || b.autoscroll.target > 0 {
 		#partial switch event.type {
 		case .MOUSE_MOTION:
 			autoscroll_motion(b, g, event.motion.x, event.motion.y)
@@ -17,9 +17,14 @@ handle_event :: proc(b: ^Browser, event: ^sdl.Event, g: Geometry, running: ^bool
 			if event.button.button == sdl.BUTTON_MIDDLE {
 				click := b.autoscroll
 				b.autoscroll = {}
-				if click.folder > 0 && sdl.GetTicks() - click.pressed < 250 {
-					if err := tab_open(b, b.entries[click.folder - 1].fullpath, activate = false);
-					   err != nil {
+				if click.target > 0 && sdl.GetTicks() - click.pressed < 250 {
+					err: os.Error
+					if click.places {
+						err = place_open(b, click.target - 1, new_tab = true)
+					} else if click.target <= len(b.entries) {
+						err = tab_open(b, b.entries[click.target - 1].fullpath, activate = false)
+					}
+					if err != nil {
 						browser_message(b, fmt.tprintf("cannot read folder: %v", err))
 					}
 				}
@@ -253,22 +258,23 @@ handle_input :: proc(
 		}
 		return changed, nil
 	case .MOUSE_BUTTON_DOWN:
+		x, y := event.button.x, event.button.y
 		switch event.button.button {
 		case sdl.BUTTON_X1:
 			return true, browser_history(b, true)
 		case sdl.BUTTON_X2:
 			return true, browser_history(b, false)
 		case sdl.BUTTON_MIDDLE:
-			return autoscroll_begin(b, g, event.button.x, event.button.y), nil
+			if x >= 0 && x < g.width && y >= 0 && y < g.header {
+				return header_click(b, x, y, new_tab = true)
+			}
+			return autoscroll_begin(b, g, x, y), nil
 		case sdl.BUTTON_RIGHT:
-			return menu_open_places(b, g, event.button.x, event.button.y) ||
-				menu_open(b, g, event.button.x, event.button.y),
-				nil
+			return menu_open_places(b, g, x, y) || menu_open(b, g, x, y), nil
 		case sdl.BUTTON_LEFT:
 		case:
 			return false, nil
 		}
-		x, y := event.button.x, event.button.y
 		if x < 0 || x >= g.width {return false, nil}
 		if y >= 0 && y < g.header {return header_click(b, x, y)}
 		if table_scrollbar_hit(b, g, x, y) {

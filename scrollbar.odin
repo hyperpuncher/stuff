@@ -9,7 +9,7 @@ Auto_Scroll :: struct {
 	x, y:                      f32,
 	rate_x, rate_y, remainder: f64,
 	tick, pressed:             u64,
-	folder:                    int, // Entry index plus one; zero means no short-click target.
+	target:                    int, // Entry or place index plus one; zero means no short-click target.
 }
 
 autoscroll_begin :: proc(b: ^Browser, g: Geometry, x, y: f32) -> bool {
@@ -21,32 +21,46 @@ autoscroll_begin :: proc(b: ^Browser, g: Geometry, x, y: f32) -> bool {
 	   x >= g.width ||
 	   y < view.list_top ||
 	   y >= list_bottom(view) {return false}
-	file_drag_cancel_press(b)
-	b.drag = {}
-	b.places.focused = places
-	b.pointer.active = false
-	b.hovered = 0
-	b.autoscroll = {
-		places = places,
-		x      = x,
-		y      = y,
-		tick   = sdl.GetTicks(),
-	}
-	b.autoscroll.pressed = b.autoscroll.tick
-	b.autoscroll.active =
-		scrollbar_for(b, g, places).max_first > 0 || !places && table_scroll_max(g) > 0
-	if !places && b.path != TRASH_PATH {
+	active := scrollbar_for(b, g, places).max_first > 0 || !places && table_scroll_max(g) > 0
+	target := 0
+	if places {
+		if row := row_at(view, y, b.places.first, len(b.places.entries)); row >= 0 {
+			place := b.places.entries[row]
+			if !place.section &&
+			   !place_unmount_at(place, g, x) &&
+			   (place.path != "" || place.device != "") {target = row + 1}
+		}
+	} else if b.path != TRASH_PATH {
 		if row := item_at(g, x, y, b.first, len(b.visible)); row >= 0 {
 			source := b.visible[row]
-			if entry_is_directory(b.entries[source]) {b.autoscroll.folder = source + 1}
+			if entry_is_directory(b.entries[source]) {target = source + 1}
 		}
 	}
-	return b.autoscroll.active || b.autoscroll.folder > 0
+	if !active && target == 0 {return false}
+	file_drag_cancel_press(b)
+	b.drag = {}
+	if active && target == 0 {b.places.focused = places}
+	b.pointer.active = false
+	b.hovered = 0
+	now := sdl.GetTicks()
+	b.autoscroll = {
+		active  = active,
+		places  = places,
+		x       = x,
+		y       = y,
+		tick    = now,
+		pressed = now,
+		target  = target,
+	}
+	return true
 }
 
 autoscroll_motion :: proc(b: ^Browser, g: Geometry, x, y: f32) {
 	a := &b.autoscroll
-	if max(abs(x - a.x), abs(y - a.y)) >= 6 * g.scale {a.folder = 0}
+	if max(abs(x - a.x), abs(y - a.y)) >= 6 * g.scale {
+		a.target = 0
+		if a.active {b.places.focused = a.places}
+	}
 	rate := autoscroll_rate((y - a.y) / g.scale)
 	if rate == 0 || (rate < 0) != (a.rate_y < 0) {a.remainder = 0}
 	a.rate_y = rate

@@ -18,6 +18,7 @@ browser_replace_entries :: proc(b: ^Browser, entries: []os.File_Info) {
 	old := b.entries
 	defer os.file_info_slice_delete(old, context.allocator)
 	b.entries = entries
+	if !b.autoscroll.places {b.autoscroll.target = 0}
 	file_drag_cancel_press(b)
 	sort_restore(b)
 	browser_sort_entries(b)

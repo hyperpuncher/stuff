@@ -73,11 +73,14 @@ place_unmount_at :: proc(place: Place, g: Geometry, x: f32) -> bool {
 	return place_can_unmount(place) && x >= g.sidebar - 32 * g.scale
 }
 
-place_open :: proc(b: ^Browser, index: int, unmount := false) -> os.Error {
+place_open :: proc(b: ^Browser, index: int, unmount := false, new_tab := false) -> os.Error {
 	if index < 0 || index >= len(b.places.entries) {return nil}
 	place := b.places.entries[index]
 	if place.section {return nil}
-	if !unmount && place.path != "" {return browser_navigate(b, place.path)}
+	if !unmount && place.path != "" {
+		if new_tab {return tab_open(b, place.path, activate = false)}
+		return browser_navigate(b, place.path)
+	}
 	if unmount && !place_can_unmount(place) {return nil}
 	if b.pending_disk != nil {return nil}
 	if b.storage == nil {browser_message(b, "disk mounting is unavailable"); return nil}
@@ -85,7 +88,7 @@ place_open :: proc(b: ^Browser, index: int, unmount := false) -> os.Error {
 	op := new(Disk_Operation)
 	op.device, op.origin, op.mountpoint =
 		strings.clone(place.device), strings.clone(b.path), strings.clone(place.path)
-	op.unmount = unmount
+	op.unmount, op.new_tab = unmount, new_tab
 	b.pending_disk = op
 	storage_submit(b.storage, op)
 	return nil
@@ -112,7 +115,7 @@ disk_used_fraction :: proc(space: Space_Info) -> f32 {
 // The UI borrows device/origin/unmount for pending feedback; these never change.
 Disk_Operation :: struct {
 	device, origin, mountpoint: string,
-	unmount:                    bool,
+	unmount, new_tab:           bool,
 	error:                      string,
 }
 

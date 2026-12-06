@@ -112,6 +112,32 @@ verify_header_actions :: proc(t: ^testing.T, p: ^Painter) {
 	parent_index := -1
 	for crumb, i in b.header.crumbs {if crumb.end == len(parent) {parent_index = i}}
 	if parent_index < 0 {testing.fail_now(t, "the parent breadcrumb is missing")}
+	// Middle-clicking a breadcrumb opens it in a background tab; other header controls ignore it.
+	parent_box := clay.GetElementData(clay.ID("crumb", u32(parent_index))).boundingBox
+	middle := sdl.Event {
+		button = {
+			type = .MOUSE_BUTTON_DOWN,
+			button = sdl.BUTTON_MIDDLE,
+			x = parent_box.x + parent_box.width / 2,
+			y = parent_box.y + parent_box.height / 2,
+		},
+	}
+	testing.expect(t, handle_event(&b, &middle, g, &running))
+	testing.expect_value(t, tab_count(&b), 2)
+	testing.expect_value(t, b.active_tab, 0)
+	testing.expect_value(t, b.path, child)
+	testing.expect_value(t, tab_view(&b, 1).path, parent)
+	middle.button.x, middle.button.y =
+		copy_box.x + copy_box.width / 2, copy_box.y + copy_box.height / 2
+	_ = handle_event(&b, &middle, g, &running)
+	testing.expect_value(t, tab_count(&b), 2)
+	view_box := clay.GetElementData(clay.ID("view-mode")).boundingBox
+	middle.button.x, middle.button.y =
+		view_box.x + view_box.width / 2, view_box.y + view_box.height / 2
+	_ = handle_event(&b, &middle, g, &running)
+	testing.expect_value(t, tab_count(&b), 2)
+	testing.expect(t, !b.icons)
+	testing.expect(t, tab_close(&b, 1, &running) == nil)
 	click_header_element(t, &b, g, clay.ID("crumb", u32(parent_index)))
 	testing.expect_value(t, b.path, parent)
 	testing.expect_value(t, len(b.back), 1)
@@ -149,6 +175,14 @@ verify_header_actions :: proc(t: ^testing.T, p: ^Painter) {
 	)
 	handled, click_err := header_click(&b, first.x + first.width / 2, first.y + first.height / 2)
 	testing.expect(t, !handled && click_err == nil, "clipped ancestors must not receive clicks")
+	middle_handled, middle_err := header_click(
+		&b,
+		first.x + first.width / 2,
+		first.y + first.height / 2,
+		new_tab = true,
+	)
+	testing.expect(t, !middle_handled && middle_err == nil)
+	testing.expect_value(t, tab_count(&b), 1)
 	testing.expect_value(t, b.path, deep)
 	click_header_element(t, &b, g, clay.ID("copy_path"))
 	clipboard = sdl.GetClipboardText()

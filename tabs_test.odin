@@ -166,6 +166,140 @@ folder_middle_click_opens_a_background_tab_but_holding_scrolls :: proc(t: ^testi
 	event.button.type = .MOUSE_BUTTON_UP
 	_ = handle_event(&b, &event, g, &running)
 	testing.expect_value(t, tab_count(&b), 2)
+	// A live refresh during a middle hold must invalidate the pending folder target.
+	b.first = 0
+	event.button.type, event.button.y = .MOUSE_BUTTON_DOWN, g.list_top + g.row / 2
+	_ = handle_event(&b, &event, g, &running)
+	testing.expect(t, b.autoscroll.target > 0)
+	browser_replace_entries(&b, nil)
+	testing.expect_value(t, b.autoscroll.target, 0)
+	event.button.type = .MOUSE_BUTTON_UP
+	_ = handle_event(&b, &event, g, &running)
+	testing.expect_value(t, tab_count(&b), 2)
+}
+
+@(test)
+middle_click_opens_places_and_grid_folders_in_background_tabs :: proc(t: ^testing.T) {
+	if !sdl.Init({.EVENTS}) {testing.fail_now(t, string(sdl.GetError()))}
+	defer sdl.Quit()
+	root, err := os.make_directory_temp("/tmp", "stuff-tab-places-", context.allocator)
+	if err != nil {testing.fail_now(t, "cannot create tab fixture")}
+	defer delete(root)
+	defer os.remove_all(root)
+	one, two, mounted :=
+		fmt.aprintf("%s/one", root), fmt.aprintf("%s/two", root), fmt.aprintf("%s/mounted", root)
+	defer delete(one)
+	defer delete(two)
+	defer delete(mounted)
+	testing.expect(t, os.make_directory(one) == nil)
+	testing.expect(t, os.make_directory(two) == nil)
+	testing.expect(t, os.make_directory(mounted) == nil)
+	b: Browser
+	defer browser_destroy(&b)
+	testing.expect(t, browser_load(&b, root) == nil)
+	places_add(&b.places, {label = "one", path = one, icon = .PlaceHome})
+	places_add(&b.places, {label = "trash", path = TRASH_PATH, icon = .Trash})
+	disks := [?]Disk {
+		{device = "/dev/fixture-a", label = "disk-a", path = two},
+		{device = "/dev/fixture-b", label = "disk-b"},
+	}
+	places_disks(&b.places, disks[:])
+	storage: Storage
+	b.storage = &storage
+	defer {
+		b.storage = nil
+		delete(storage.path)
+	}
+	// Middle click a folder in icon view.
+	_ = view_set_icons(&b, true)
+	g, running := geometry(960, 640, 1, icons = true), true
+	box := item_box(g, 0, b.first)
+	event := sdl.Event {
+		button = {
+			type = .MOUSE_BUTTON_DOWN,
+			button = sdl.BUTTON_MIDDLE,
+			x = box.x + box.width / 2,
+			y = box.y + box.height / 2,
+		},
+	}
+	_ = handle_event(&b, &event, g, &running)
+	event.button.type = .MOUSE_BUTTON_UP
+	_ = handle_event(&b, &event, g, &running)
+	testing.expect_value(t, tab_count(&b), 2)
+	testing.expect_value(t, b.active_tab, 0)
+	testing.expect_value(t, tab_view(&b, 1).path, mounted)
+
+	// Middle click a sidebar place without stealing keyboard focus.
+	g = geometry(960, 640, 1, tab_count = tab_count(&b), icons = true)
+	pg := places_geometry(g)
+	event.button = {
+		type   = .MOUSE_BUTTON_DOWN,
+		button = sdl.BUTTON_MIDDLE,
+		x      = 24,
+		y      = pg.list_top + g.row / 2,
+	}
+	_ = handle_event(&b, &event, g, &running)
+	event.button.type = .MOUSE_BUTTON_UP
+	_ = handle_event(&b, &event, g, &running)
+	testing.expect_value(t, tab_count(&b), 3)
+	testing.expect_value(t, b.active_tab, 0)
+	testing.expect(t, !b.places.focused)
+	testing.expect_value(t, tab_view(&b, 2).path, one)
+
+	// Trash in the sidebar also opens in a background tab.
+	event.button = {
+		type   = .MOUSE_BUTTON_DOWN,
+		button = sdl.BUTTON_MIDDLE,
+		x      = 24,
+		y      = pg.list_top + 1.5 * g.row,
+	}
+	_ = handle_event(&b, &event, g, &running)
+	event.button.type = .MOUSE_BUTTON_UP
+	_ = handle_event(&b, &event, g, &running)
+	testing.expect_value(t, tab_count(&b), 4)
+	testing.expect_value(t, tab_view(&b, 3).path, TRASH_PATH)
+
+	// Section dividers and unmount buttons are not tab targets.
+	event.button = {
+		type   = .MOUSE_BUTTON_DOWN,
+		button = sdl.BUTTON_MIDDLE,
+		x      = 24,
+		y      = pg.list_top + 2.5 * g.row,
+	}
+	_ = handle_event(&b, &event, g, &running)
+	testing.expect_value(t, b.autoscroll.target, 0)
+	event.button = {
+		type   = .MOUSE_BUTTON_DOWN,
+		button = sdl.BUTTON_MIDDLE,
+		x      = g.sidebar - 10,
+		y      = pg.list_top + 3.5 * g.row,
+	}
+	_ = handle_event(&b, &event, g, &running)
+	testing.expect_value(t, b.autoscroll.target, 0)
+	testing.expect(t, b.pending_disk == nil)
+	// Unmounted disks are valid middle-click targets, and completing a new-tab mount
+	// opens the mountpoint in a background tab even after later navigation.
+	event.button = {
+		type   = .MOUSE_BUTTON_DOWN,
+		button = sdl.BUTTON_MIDDLE,
+		x      = 24,
+		y      = pg.list_top + 4.5 * g.row,
+	}
+	_ = handle_event(&b, &event, g, &running)
+	testing.expect_value(t, b.autoscroll.target, 5)
+	b.autoscroll = {}
+	op := new(Disk_Operation)
+	defer disk_operation_destroy(op)
+	op.device, op.origin, op.mountpoint =
+		strings.clone("/dev/fixture-b"), strings.clone(root), strings.clone(mounted)
+	op.new_tab = true
+	b.pending_disk = op
+	testing.expect(t, browser_navigate(&b, one) == nil)
+	testing.expect(t, storage_apply(&b, {kind = .Operation, op = op}))
+	testing.expect_value(t, b.path, one)
+	testing.expect_value(t, tab_count(&b), 5)
+	testing.expect_value(t, b.active_tab, 0)
+	testing.expect_value(t, tab_view(&b, 4).path, mounted)
 }
 
 @(test)
