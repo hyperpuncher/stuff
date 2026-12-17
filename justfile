@@ -1,5 +1,4 @@
 set shell := ["bash", "-euo", "pipefail", "-c"]
-set lazy
 
 pkg_arch := if arch() == "x86_64" { "x64" } else if arch() == "aarch64" { "arm64" } else { error("unsupported arch: " + arch()) }
 clay_cpu_flags := if arch() == "x86_64" { "-march=x86-64 -mtune=generic" } else { "" }
