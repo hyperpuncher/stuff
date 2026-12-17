@@ -1,6 +1,6 @@
 # releases and AUR
 
-stable `vX.Y.Z` tags build Linux x86-64 and arm64 archives. release notes come from `hyperpuncher/release-notes@v1`. AUR recipes use GitHub's asset digests.
+stable `vX.Y.Z` tags build Linux x86-64 and arm64 archives. release notes come from `hyperpuncher/actions/release-notes@v1`. AUR recipes use GitHub's asset digests.
 
 both architectures run checks, tests, and a private headless Wayland drag test on native runners. an Arch container also builds and checks both AUR recipes in parallel on x86-64, before publication.
 

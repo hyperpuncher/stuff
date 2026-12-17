@@ -1,22 +1,21 @@
 set shell := ["bash", "-euo", "pipefail", "-c"]
+set lazy
 
+pkg_arch := if arch() == "x86_64" { "x64" } else if arch() == "aarch64" { "arm64" } else { error("unsupported arch: " + arch()) }
 clay_cpu_flags := if arch() == "x86_64" { "-march=x86-64 -mtune=generic" } else { "" }
-release_arch := if arch() == "aarch64" { "arm64" } else { "x64" }
 clay_dir := if arch() == "aarch64" { "vendor/clay/linux-arm64" } else { "vendor/clay/linux" }
 vet_flags := "-vet -vet-cast -vet-style -vet-semicolon -vet-tabs -vet-atomic-access"
 
 default:
 	@just --list
 
-build: _dirs
-	odin build . -out:build/stuff -debug
-
-release: _dirs
-	odin build . -out:build/stuff -o:speed -source-code-locations:filename -no-rpath -extra-linker-flags:"-s"
+[arg('profile', pattern='dev|release')]
+build profile="dev": _dirs
+	odin build . -out:build/stuff {{ if profile == "dev" { "-debug" } else { '-o:speed -source-code-locations:filename -no-rpath -extra-linker-flags:"-s"' } }}
 
 # build the release archive for the native architecture.
-bundle: release
-	sh packaging/linux/bundle.sh build/release/stuff-linux-{{release_arch}}.tar.zst
+bundle: (build "release")
+	sh packaging/linux/bundle.sh build/release/stuff-linux-{{pkg_arch}}.tar.zst
 
 test-packaging:
 	bash scripts/test-packaging.sh
@@ -82,5 +81,6 @@ web:
 serve-web: web
 	bunx serve build/web -l 8099
 
+[private]
 _dirs:
 	mkdir -p build
