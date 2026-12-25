@@ -1,8 +1,6 @@
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
 pkg_arch := if arch() == "x86_64" { "x64" } else if arch() == "aarch64" { "arm64" } else { error("unsupported arch: " + arch()) }
-clay_cpu_flags := if arch() == "x86_64" { "-march=x86-64 -mtune=generic" } else { "" }
-clay_dir := if arch() == "aarch64" { "vendor/clay/linux-arm64" } else { "vendor/clay/linux" }
 vet_flags := "-vet -vet-cast -vet-style -vet-semicolon -vet-tabs -vet-atomic-access"
 
 default:
@@ -63,16 +61,9 @@ smoke: build
 smoke-wayland: build
 	SDL_VIDEODRIVER=wayland ./build/stuff --smoke
 
-# explicitly rebuild the vendored Clay archive for the native architecture.
-clay: _dirs
-	mkdir -p {{clay_dir}}
-	cc -std=c99 -O3 -fPIC {{clay_cpu_flags}} -DCLAY_IMPLEMENTATION -x c -c vendor/clay/clay.h -o build/clay.o
-	ar rcsD {{clay_dir}}/clay.a build/clay.o
-
 # build the browser demo into build/web: the same UI over fake files.
 web:
-	mkdir -p build/web vendor/clay/wasm
-	clang --target=wasm32 -nostdlib -std=c99 -O3 -mbulk-memory -DCLAY_IMPLEMENTATION -x c -c vendor/clay/clay.h -o vendor/clay/wasm/clay.o
+	mkdir -p build/web
 	odin build . -target:wasi_wasm32 -o:speed -out:build/web/stuff.wasm -define:SDL3_WASM_LIB=sdl3 -define:SDL3_TTF_WASM_LIB=sdl3
 	cp -r web/index.html web/stuff.js web/demo build/web/
 
