@@ -465,7 +465,6 @@ export async function start(canvas, url = "stuff.wasm") {
 		demo: {demo_preview: (ptr, len) => preview(string(ptr, len))},
 		wasi_snapshot_preview1: wasi,
 		sdl3: sdl,
-		env: {exp: Math.exp},
 		"system:SDL3_image": {
 			IMG_LoadSizedSVG_IO: (io, w, h) => {
 				const surface = alloc(32);

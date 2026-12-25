@@ -403,6 +403,8 @@ archive_extract :: proc(op: ^File_Operation, payload: string) -> os.Error {
 	archive_check(op, a, archive_read_set_seek_callback(a, archive_seek_callback)) or_return
 	archive_check(op, a, archive_read_open(a, &input, nil, archive_read_callback, nil)) or_return
 	os.make_directory(payload, os.perm(0o700)) or_return
+	root := os.open(payload) or_return
+	defer os.close(root)
 	directories: [dynamic]Archive_Metadata
 	links: [dynamic]Archive_Link
 	defer {
@@ -440,7 +442,7 @@ archive_extract :: proc(op: ^File_Operation, payload: string) -> os.Error {
 		} else if kind == 0o040000 {
 			archive_make_directories(path) or_return
 		} else if kind == 0o100000 {
-			dst := os.open(path, {.Write, .Create, .Excl}, os.perm(0o600)) or_return
+			dst := os.open(name, {.Write, .Create, .Excl}, os.perm(0o600), root) or_return
 			err := archive_extract_data(op, a, entry, dst)
 			os.close(dst)
 			if err != nil {return err}
