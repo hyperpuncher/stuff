@@ -182,12 +182,12 @@ preview_scale :: proc(pixels: [^]u8, width, height, pitch: c.int, edge: int) -> 
 	// Resample sRGB colors with straight-alpha weighting to avoid dark fringes.
 	if stb.resize(
 		   pixels,
-		   i64(width),
-		   i64(height),
+		   width,
+		   height,
 		   i64(pitch),
 		   output.pixels,
-		   i64(output.w),
-		   i64(output.h),
+		   output.w,
+		   output.h,
 		   i64(output.pitch),
 		   .RGBA,
 		   .UINT8_SRGB,
