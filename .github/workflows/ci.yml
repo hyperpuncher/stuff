@@ -64,5 +64,6 @@ jobs:
     aur-check:
         uses: hyperpuncher/actions/.github/workflows/aur-check.yml@v1
         with:
+            odin_release: dev-2026-12a
             pacman_packages: dbus fontconfig glib2 libarchive hicolor-icon-theme sdl3 sdl3_image sdl3_ttf systemd-libs udisks2 wayland ttf-dejavu
             build_stb: true
