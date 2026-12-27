@@ -1,9 +1,9 @@
 package main
 
+import clay "../vendor/clay"
 import "core:math"
 import "core:os"
 import "core:strings"
-import clay "vendor/clay"
 
 // first and rows remain item indices/counts in both views.
 view_last :: proc(g: Geometry, count: int) -> int {
@@ -145,9 +145,11 @@ grid_rows :: proc(b: ^Browser, g: Geometry, p: ^Painter) {
 							},
 							) {}
 						}
+						text_color :=
+							len(b.cut_paths) > 0 && b.cut_paths[entry.fullpath] ? theme.muted : theme.text
 						lines := fit_label_lines(p.font, entry.name, g.cell_width - 16 * g.scale)
-						label(lines.first, theme.text, g.font_size)
-						if lines.count > 1 {label(lines.second, theme.text, g.font_size)}
+						label(lines.first, text_color, g.font_size)
+						if lines.count > 1 {label(lines.second, text_color, g.font_size)}
 					}
 				}
 			}

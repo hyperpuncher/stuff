@@ -1,21 +1,24 @@
 package main
 
+import clay "../vendor/clay"
 import "core:math"
-import clay "vendor/clay"
 import sdl "vendor:sdl3"
 
 Menu_Action :: enum {
+	Cut,
 	Copy,
+	Copy_Path,
 	Paste,
 	Rename,
 	New_Folder,
+	Terminal,
 	Open_With,
 	Compress,
 	Extract,
 	Restore,
 	Empty_Trash,
 	Trash,
-	Select_All,
+	Delete,
 }
 MENU_ACTION_COUNT :: len([Menu_Action]bool{})
 
@@ -28,29 +31,35 @@ Context_Menu :: struct {
 menu_visible :: proc(b: ^Browser, action: Menu_Action) -> bool {
 	if b.menu.places {return action == .Empty_Trash}
 	trash := b.path == TRASH_PATH
+	selected := len(b.marks) > 0
 	switch action {
-	case .Compress:
-		return !trash && len(b.marks) > 0
-	case .Extract:
-		return archive_selection_can_extract(b)
+	case .Cut, .Compress, .Trash:
+		return !trash && selected
+	case .Copy, .Copy_Path:
+		return selected
+	case .Paste:
+		return !trash && !selected && b.menu.paste
+	case .Rename:
+		return !trash && len(b.marks) == 1
+	case .New_Folder:
+		return !trash
+	case .Terminal:
+		return !trash
 	case .Open_With:
 		index := selection_sole(b)
 		return(
+			!trash &&
 			index >= 0 &&
 			(b.entries[index].type == .Regular || b.entries[index].type == .Symlink) \
 		)
-	case .Restore, .Empty_Trash:
-		return trash
-	case .Trash, .New_Folder:
-		return !trash
-	case .Paste:
-		return b.menu.paste && !trash
-	case .Rename:
-		return len(b.marks) == 1 && !trash
-	case .Copy, .Select_All:
-		return true
+	case .Extract:
+		return archive_selection_can_extract(b)
+	case .Restore, .Delete:
+		return trash && selected
+	case .Empty_Trash:
+		return trash && !selected && len(b.visible) > 0
 	}
-	return true
+	return false
 }
 
 menu_rows :: proc(b: ^Browser, g: Geometry) -> int {
@@ -90,16 +99,16 @@ menu_enabled :: proc(b: ^Browser, action: Menu_Action) -> bool {
 	switch action {
 	case .Rename, .New_Folder, .Open_With:
 		return len(b.transfers) == 0
-	case .Copy, .Compress, .Extract:
+	case .Terminal:
+		return true
+	case .Cut, .Copy, .Copy_Path, .Compress, .Extract:
 		return len(b.marks) > 0
 	case .Paste:
 		return b.menu.paste
-	case .Trash, .Restore:
+	case .Trash, .Delete, .Restore:
 		return len(b.marks) > 0 && len(b.transfers) == 0
 	case .Empty_Trash:
 		return len(b.visible) > 0 && len(b.transfers) == 0 && b.pending_trash == nil
-	case .Select_All:
-		return len(b.visible) > 0
 	}
 	unreachable() // menu_visible is checked first, so every case is enabled above.
 }
@@ -137,6 +146,9 @@ menu_open :: proc(b: ^Browser, g: Geometry, x, y: f32) -> bool {
 	b.drag = {}
 	menu_show(b, x, y)
 	b.menu.paste = file_clipboard_has_files()
+	has_action := false
+	for action in Menu_Action {if menu_visible(b, action) {has_action = true; break}}
+	if !has_action {b.menu.active = false; return false}
 	return true
 }
 
@@ -157,12 +169,22 @@ menu_execute :: proc(b: ^Browser, action: Menu_Action) {
 	b.menu.active = false
 	if !enabled {return}
 	switch action {
+	case .Cut:
+		file_clipboard_copy(b, cut = true)
 	case .Copy:
 		file_clipboard_copy(b)
+	case .Copy_Path:
+		file_clipboard_copy_paths(b)
 	case .Paste:
 		file_operation_start(b, false)
 	case .Rename, .New_Folder:
 		file_dialog_start(b, action == .Rename)
+	case .Terminal:
+		dir := b.path
+		if index := selection_sole(b); index >= 0 && b.entries[index].type == .Directory {
+			dir = b.entries[index].fullpath
+		}
+		open_terminal(b, dir)
 	case .Open_With:
 		open_with_start(b)
 	case .Compress:
@@ -175,8 +197,8 @@ menu_execute :: proc(b: ^Browser, action: Menu_Action) {
 		trash_empty_start(b)
 	case .Trash:
 		file_operation_start(b, true)
-	case .Select_All:
-		selection_all(b)
+	case .Delete:
+		file_delete_dialog_start(b)
 	}
 }
 
@@ -186,10 +208,26 @@ menu_input :: proc(b: ^Browser, event: ^sdl.Event, g: Geometry) -> bool {
 	case .MOUSE_BUTTON_DOWN:
 		row := menu_action_at(b, g, event.button.x, event.button.y)
 		if event.button.button == sdl.BUTTON_RIGHT {
+			b.pressed = 0
 			b.menu.active = false
 			_ = menu_open(b, g, event.button.x, event.button.y)
 		} else if event.button.button == sdl.BUTTON_LEFT &&
-		   row >= 0 {menu_execute(b, Menu_Action(row))} else {b.menu.active = false}
+		   row >= 0 &&
+		   menu_enabled(b, Menu_Action(row)) {
+			b.pressed = clay.ID("menu-item", u32(row)).id
+		} else {
+			b.pressed = 0
+			b.menu.active = false
+		}
+		return true
+	case .MOUSE_BUTTON_UP:
+		if event.button.button != sdl.BUTTON_LEFT {return false}
+		was := b.pressed
+		b.pressed = 0
+		row := menu_action_at(b, g, event.button.x, event.button.y)
+		if row >= 0 && was == clay.ID("menu-item", u32(row)).id {
+			menu_execute(b, Menu_Action(row))
+		}
 		return true
 	case .MOUSE_WHEEL:
 		if header_hit(clay.ID("context-menu"), event.wheel.mouse_x, event.wheel.mouse_y) {
@@ -228,37 +266,58 @@ menu_input :: proc(b: ^Browser, event: ^sdl.Event, g: Geometry) -> bool {
 
 // Build the soft alpha gradient once per size and scale. One blended texture
 // avoids the visible bands produced by overlapping low-alpha rectangles.
+// 4x4 Bayer matrix in [-0.5, 0.5) to dither 8-bit shadow quantization on dark backgrounds.
+@(rodata)
+BAYER_4X4 := [4][4]f32 {
+	{-0.46875, 0.03125, -0.34375, 0.15625},
+	{0.28125, -0.21875, 0.40625, -0.09375},
+	{-0.28125, 0.21875, -0.40625, 0.09375},
+	{0.46875, -0.03125, 0.34375, -0.15625},
+}
+
 menu_shadow_texture :: proc(p: ^Painter, box: clay.BoundingBox, scale: f32) -> ^sdl.Texture {
 	padding, radius, sigma := 21 * scale, 8 * scale, 7 * scale
+	dark := theme == DARK_THEME
 	size := [2]i32 {
 		i32(math.ceil(box.width + 2 * padding)),
 		i32(math.ceil(box.height + 2 * padding)),
 	}
 	if p.menu_shadow != nil &&
 	   p.menu_shadow_size == size &&
-	   p.menu_shadow_scale == scale {return p.menu_shadow}
+	   p.menu_shadow_scale == scale &&
+	   p.menu_shadow_dark == dark {return p.menu_shadow}
 	surface := sdl.CreateSurface(size[0], size[1], .RGBA32)
 	assert(surface != nil, string(sdl.GetError()))
 	defer sdl.DestroySurface(surface)
 	pixels := cast([^]u8)surface.pixels
+	peak := dark ? f32(115) : f32(32)
+	dither_amp := dark ? f32(12) : f32(1)
+	inv_sigma := 1.0 / (sigma * math.sqrt(f32(2)))
+	half_w, half_h := box.width / 2, box.height / 2
+	cx, cy := padding + half_w, padding + half_h
 	for y in 0 ..< int(size[1]) {
+		qy := abs(f32(y) + 0.5 - cy) - half_h + radius
+		outside_y := max(qy, 0)
+		row := pixels[y * int(surface.pitch):]
+		bayer_row := BAYER_4X4[y & 3]
 		for x in 0 ..< int(size[0]) {
-			qx := abs(f32(x) + 0.5 - padding - box.width / 2) - box.width / 2 + radius
-			qy := abs(f32(y) + 0.5 - padding - box.height / 2) - box.height / 2 + radius
-			outside_x, outside_y := max(qx, 0), max(qy, 0)
+			qx := abs(f32(x) + 0.5 - cx) - half_w + radius
+			outside_x := max(qx, 0)
 			distance :=
 				math.sqrt(outside_x * outside_x + outside_y * outside_y) +
 				min(max(qx, qy), 0) -
 				radius
-			alpha := 28 * math.erfc(distance / (sigma * math.sqrt(f32(2))))
-			pixels[y * int(surface.pitch) + x * 4 + 3] = u8(math.round(alpha))
+			alpha := peak * math.erfc(distance * inv_sigma)
+			if alpha > 0.5 {alpha = clamp(alpha + bayer_row[x & 3] * dither_amp, 0, 255)}
+			row[x * 4 + 3] = u8(math.round(alpha))
 		}
 	}
 	texture := sdl.CreateTextureFromSurface(p.renderer, surface)
 	assert(texture != nil, string(sdl.GetError()))
 	sdl_check(sdl.SetTextureBlendMode(texture, sdl.BLENDMODE_BLEND))
 	if p.menu_shadow != nil {sdl.DestroyTexture(p.menu_shadow)}
-	p.menu_shadow, p.menu_shadow_size, p.menu_shadow_scale = texture, size, scale
+	p.menu_shadow, p.menu_shadow_size, p.menu_shadow_scale, p.menu_shadow_dark =
+		texture, size, scale, dark
 	return texture
 }
 
@@ -286,38 +345,49 @@ popup_shadow_layout :: proc(box: clay.BoundingBox, scale: f32, p: ^Painter) {
 
 @(rodata)
 MENU_ACTION_NAMES := [Menu_Action]string {
+	.Cut         = "cut",
 	.Copy        = "copy",
+	.Copy_Path   = "copy path",
 	.Paste       = "paste",
 	.Rename      = "rename",
 	.New_Folder  = "new folder",
+	.Terminal    = "open terminal",
 	.Trash       = "move to trash",
+	.Delete      = "delete permanently",
 	.Restore     = "restore",
 	.Empty_Trash = "empty trash",
 	.Open_With   = "open with…",
 	.Compress    = "compress…",
 	.Extract     = "extract",
-	.Select_All  = "select all",
 }
 
 @(rodata)
 MENU_ACTION_ICONS := [Menu_Action]Icon {
+	.Cut         = .Cut,
 	.Copy        = .CopyPath,
+	.Copy_Path   = .CopyPath,
 	.Paste       = .Paste,
 	.Rename      = .Rename,
 	.New_Folder  = .NewFolder,
+	.Terminal    = .OpenTerminal,
 	.Trash       = .Trash,
+	.Delete      = .Trash,
 	.Restore     = .Restore,
 	.Empty_Trash = .Trash,
 	.Open_With   = .OpenWith,
 	.Compress    = .Archive,
 	.Extract     = .Archive,
-	.Select_All  = .SelectAll,
 }
 
 menu_layout :: proc(b: ^Browser, g: Geometry, p: ^Painter) {
 	// Keep measured geometry available for input before the popup's first frame.
-	widest := b.menu.places ? MENU_ACTION_NAMES[.Empty_Trash] : MENU_ACTION_NAMES[.Trash]
-	b.menu.width = f32(text_width(p.font, widest)) + 60 * g.scale
+	max_width: f32 = 0
+	for name, action in MENU_ACTION_NAMES {
+		if !menu_visible(b, action) {continue}
+		max_width = max(max_width, f32(text_width(p.font, name)))
+	}
+	if max_width == 0 {max_width = f32(text_width(p.font, MENU_ACTION_NAMES[.Trash]))}
+	b.menu.width = max_width + 60 * g.scale
 	if !b.menu.active {return}
 	menu_reveal(b, g)
 	box := menu_box(b, g)
@@ -343,8 +413,14 @@ menu_layout :: proc(b: ^Browser, g: Geometry, p: ^Painter) {
 			id := clay.ID("menu-item", u32(action))
 			enabled := menu_enabled(b, action)
 			background: clay.Color
-			if enabled &&
-			   (b.hovered == id.id || b.menu.selected == int(action)) {background = theme.hover}
+			if enabled {
+				if b.pressed == id.id && b.hovered == id.id {
+					background = theme.pressed
+				} else if (b.pressed == 0 && b.hovered == id.id) ||
+				   b.menu.selected == int(action) {
+					background = theme.hover
+				}
+			}
 			if clay.UI(id)(
 			{
 				layout = {
@@ -358,7 +434,9 @@ menu_layout :: proc(b: ^Browser, g: Geometry, p: ^Painter) {
 			},
 			) {
 				icon_element(p, MENU_ACTION_ICONS[action], g.scale)
-				label(name, enabled ? theme.text : theme.muted, g.font_size)
+				text_color :=
+					!enabled ? theme.muted : (action == .Delete ? theme.destructive_hover : theme.text)
+				label(name, text_color, g.font_size)
 			}
 		}
 	}

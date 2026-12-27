@@ -36,6 +36,7 @@ search_start :: proc(b: ^Browser) {
 		edit.mode = .Search
 	}
 	edit.active, edit.dragging = true, false
+	path_edit_caret_reset(edit)
 	text_edit.perform_command(&edit.text, .Select_All)
 	b.menu.active, b.places.focused, b.drag = false, false, {}
 	browser_message(b, "")

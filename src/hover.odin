@@ -1,6 +1,6 @@
 package main
 
-import clay "vendor/clay"
+import clay "../vendor/clay"
 import sdl "vendor:sdl3"
 
 Pointer :: struct {
@@ -105,7 +105,15 @@ cursor_update :: proc(hand: ^sdl.Cursor, b: ^Browser, g: Geometry, text: ^sdl.Cu
 }
 
 hover_color :: proc(b: ^Browser, id: clay.ElementId, base: clay.Color) -> clay.Color {
+	if b.pressed != 0 && b.pressed != id.id {return base}
 	if b.hovered != id.id {return base}
+	if b.pressed == id.id {
+		if base == theme.destructive {return theme.destructive_pressed}
+		if base == theme.primary {return theme.primary_pressed}
+		return theme.pressed
+	}
+	if base == theme.destructive {return theme.destructive_hover}
+	if base == theme.primary {return theme.primary_hover}
 	if base == theme.selected {return theme.hover_selected}
 	if base == theme.inactive_selection {return theme.selected}
 	return theme.hover

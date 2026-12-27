@@ -1,9 +1,9 @@
 package main
 
+import clay "../vendor/clay"
 import "core:fmt"
 import "core:os"
 import "core:strings"
-import clay "vendor/clay"
 import sdl "vendor:sdl3"
 
 Breadcrumb :: struct {
@@ -38,8 +38,7 @@ header_sync :: proc(h: ^Header, path: string) {
 
 header_copy :: proc(b: ^Browser) {
 	b.header.copied_until = 0
-	path := strings.clone_to_cstring(b.path)
-	defer delete(path)
+	path := strings.clone_to_cstring(b.path, context.temp_allocator)
 	if !sdl.SetClipboardText(path) {
 		browser_message(b, fmt.tprintf("cannot copy path: %s", string(sdl.GetError())))
 		return

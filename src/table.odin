@@ -1,9 +1,9 @@
 package main
 
+import clay "../vendor/clay"
 import "core:fmt"
 import "core:math"
 import "core:time"
-import clay "vendor/clay"
 import sdl "vendor:sdl3"
 
 SIDEBAR_WIDTH :: 192
@@ -294,7 +294,7 @@ table_row :: proc(b: ^Browser, index: int, g: Geometry, p: ^Painter) {
 				icon_element(p, entry_icon(entry), g.scale)
 				label(
 					fit_label(p.font, entry.name, g.columns[.Name] - 30 * g.scale, middle = true),
-					theme.text,
+					len(b.cut_paths) > 0 && b.cut_paths[entry.fullpath] ? theme.muted : theme.text,
 					g.font_size,
 				)
 			}

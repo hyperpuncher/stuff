@@ -1,9 +1,9 @@
 package main
 
+import clay "../vendor/clay"
 import "base:runtime"
 import "core:fmt"
 import "core:os"
-import clay "vendor/clay"
 import sdl "vendor:sdl3"
 
 handle_event :: proc(b: ^Browser, event: ^sdl.Event, g: Geometry, running: ^bool) -> bool {
@@ -61,17 +61,23 @@ handle_event :: proc(b: ^Browser, event: ^sdl.Event, g: Geometry, running: ^bool
 		changed := pointer_move(b, g, event.motion.x, event.motion.y)
 		if b.header.edit.dragging {path_edit_click(&b.header.edit, g, event.motion.x, true); return true}
 		return scrollbar_motion(b, g, event.motion.x, event.motion.y) || changed || menu_changed
+	case .WINDOW_FOCUS_GAINED:
+		was := b.unfocused
+		b.unfocused = false
+		if b.header.edit.active {path_edit_caret_reset(&b.header.edit)}
+		return was && b.header.edit.active
 	case .WINDOW_MOUSE_LEAVE, .WINDOW_FOCUS_LOST:
-		if event.type == .WINDOW_FOCUS_LOST {file_drag_cancel_press(b)}
-		cancelled := event.type == .WINDOW_FOCUS_LOST && (b.drag.active || b.menu.active)
-		if cancelled {b.drag = {}; b.menu.active = false}
-		if event.type == .WINDOW_FOCUS_LOST {b.header.edit.dragging = false}
+		focus_lost := event.type == .WINDOW_FOCUS_LOST
+		if focus_lost {file_drag_cancel_press(b); b.unfocused = true}
+		cancelled := focus_lost && (b.drag.active || b.menu.active || b.header.edit.active)
+		if focus_lost {b.drag = {}; b.menu.active = false; b.header.edit.dragging = false; b.pressed = 0}
 		b.pointer.active = false
 		return hover_update(b, g) || cancelled || autoscroll_stopped || selection_cancelled
 	case .KEY_DOWN:
 		file_drag_cancel_press(b)
-		pointer_changed = b.drag.active
+		pointer_changed = b.drag.active || b.pressed != 0
 		b.drag = {}
+		b.pressed = 0
 		b.pointer.active = false
 		pointer_changed = hover_update(b, g) || pointer_changed
 	case .MOUSE_BUTTON_DOWN:
@@ -136,6 +142,10 @@ handle_input :: proc(
 	case .WINDOW_SHOWN, .WINDOW_RESTORED:
 		storage_visible(b.storage, true)
 		return true, nil
+	case .CLIPBOARD_UPDATE:
+		if len(b.cut_paths) > 0 &&
+		   !file_clipboard_has_cut() {browser_cut_clear(b); return true, nil}
+		return false, nil
 	case .WINDOW_EXPOSED, .WINDOW_PIXEL_SIZE_CHANGED, .WINDOW_DISPLAY_SCALE_CHANGED:
 		return true, nil
 	case .KEY_DOWN:
@@ -159,17 +169,21 @@ handle_input :: proc(
 		}
 		if !b.places.focused {
 			key := event.key.key
+			cut := ctrl && key == sdl.K_X
 			copy := ctrl && (key == sdl.K_C || key == sdl.K_INSERT && !shift)
 			paste := ctrl && key == sdl.K_V || shift && !ctrl && key == sdl.K_INSERT
 			all := ctrl && key == sdl.K_A
-			trash := key == sdl.K_DELETE
+			trash := key == sdl.K_DELETE && !shift && !ctrl
+			perm_delete := key == sdl.K_DELETE && shift && !ctrl
 			toggle := key == sdl.K_SPACE
-			if copy || paste || all || trash || toggle {
+			if cut || copy || paste || all || trash || perm_delete || toggle {
 				if event.key.repeat {return false, nil}
+				if cut {file_clipboard_copy(b, cut = true)}
 				if copy {file_clipboard_copy(b)}
 				if paste {file_operation_start(b, false)}
 				if all {selection_all(b)}
 				if trash {file_operation_start(b, true)}
+				if perm_delete {file_delete_dialog_start(b)}
 				if toggle {selection_toggle(b, b.selected)}
 				return true, nil
 			}
@@ -238,6 +252,17 @@ handle_input :: proc(
 		view_reveal(b, g)
 		return true, err
 	case .MOUSE_BUTTON_UP:
+		if event.button.button == sdl.BUTTON_LEFT && b.pressed != 0 {
+			was := b.pressed
+			b.pressed = 0
+			x, y := event.button.x, event.button.y
+			if y >= 0 && y < g.header {
+				target :=
+					view_button_hit(b, x, y) ? clay.ID("view-mode").id : header_target(&b.header, x, y)
+				if target == was {return header_click(b, x, y)}
+			}
+			return true, nil
+		}
 		if event.button.button == sdl.BUTTON_LEFT && file_drag_release(b) {return true, nil}
 		if event.button.button == sdl.BUTTON_LEFT && b.drag.active {b.drag = {}; return true, nil}
 		return false, nil
@@ -286,7 +311,12 @@ handle_input :: proc(
 			return false, nil
 		}
 		if x < 0 || x >= g.width {return false, nil}
-		if y >= 0 && y < g.header {return header_click(b, x, y)}
+		if y >= 0 && y < g.header {
+			target :=
+				view_button_hit(b, x, y) ? clay.ID("view-mode").id : header_target(&b.header, x, y)
+			if target != 0 {b.pressed = target; return true, nil}
+			return false, nil
+		}
 		if table_scrollbar_hit(b, g, x, y) {
 			table_scrollbar_press(b, g, x, y)
 			return true, nil
@@ -330,7 +360,8 @@ ui_wait_timeout :: proc(b: ^Browser, now: u64) -> i32 {
 	if len(b.opens) > 0 {timeout = 100}
 	if preview_pending(b.previews) {timeout = 0}
 	if b.autoscroll.active && (b.autoscroll.rate_x != 0 || b.autoscroll.rate_y != 0) {timeout = 16}
-	for deadline in ([2]u64{b.header.copied_until, b.status_until}) {
+	caret_due := path_edit_caret_blinking(b) ? b.header.edit.blink_until : 0
+	for deadline in ([3]u64{b.header.copied_until, b.status_until, caret_due}) {
 		if deadline == 0 {continue}
 		remaining := deadline > now ? i32(deadline - now) : 0
 		timeout = timeout < 0 ? remaining : min(timeout, remaining)

@@ -83,27 +83,6 @@ column_sorting_keeps_selection_and_scroll :: proc(t: ^testing.T) {
 }
 
 @(test)
-file_type_labels :: proc(t: ^testing.T) {
-	cases := [?]struct {
-		name:  string,
-		kind:  os.File_Type,
-		label: string,
-	} {
-		{"photo.PNG", .Regular, "png"},
-		{"README", .Regular, "file"},
-		{".gitignore", .Regular, "file"},
-		{".config.json", .Regular, "json"},
-		{"trailing.", .Regular, "file"},
-		{"folder.zip", .Directory, "folder"},
-		{"link.png", .Symlink, "symlink"},
-		{"pipe.txt", .Named_Pipe, "pipe"},
-	}
-	for item in cases {
-		testing.expect_value(t, entry_type({name = item.name, type = item.kind}), item.label)
-	}
-}
-
-@(test)
 type_column_sorting_keeps_folders_first_and_name_ties :: proc(t: ^testing.T) {
 	b: Browser
 	defer browser_destroy(&b)

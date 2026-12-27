@@ -1,10 +1,10 @@
 #+build linux
 package main
 
+import clay "../vendor/clay"
 import "core:os"
 import "core:strings"
 import "core:testing"
-import clay "vendor/clay"
 import sdl "vendor:sdl3"
 
 // Input tests alone do not detect unsupported painter commands from a popup.
@@ -99,12 +99,12 @@ verify_context_menu_rendering :: proc(t: ^testing.T, p: ^Painter) {
 		}
 		testing.expect(t, menu_input(&b, &key, small))
 		_ = layout(&b, small, p)
-		last := clay.GetElementData(clay.ID("menu-item", u32(Menu_Action.Select_All))).boundingBox
+		last := clay.GetElementData(clay.ID("menu-item", u32(Menu_Action.Trash))).boundingBox
 		testing.expect(t, last.y >= 0 && last.y + last.height <= small.height)
 		testing.expect_value(
 			t,
 			menu_action_at(&b, small, last.x + 1, last.y + 1),
-			int(Menu_Action.Select_All),
+			int(Menu_Action.Trash),
 		)
 		key.key.key = sdl.K_HOME
 		testing.expect(t, menu_input(&b, &key, small))

@@ -1,11 +1,11 @@
 #+build linux
 package main
 
+import clay "../vendor/clay"
 import "core:fmt"
 import "core:os"
 import "core:strings"
 import "core:testing"
-import clay "vendor/clay"
 import sdl "vendor:sdl3"
 
 click_header_element :: proc(t: ^testing.T, b: ^Browser, g: Geometry, id: clay.ElementId) {
@@ -22,6 +22,8 @@ click_header_element :: proc(t: ^testing.T, b: ^Browser, g: Geometry, id: clay.E
 	}
 
 	running := true
+	testing.expect(t, handle_event(b, &event, g, &running))
+	event.button.type = .MOUSE_BUTTON_UP
 	testing.expect(t, handle_event(b, &event, g, &running))
 	testing.expect(t, b.status_error == "")
 }

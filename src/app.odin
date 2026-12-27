@@ -1,13 +1,13 @@
 #+build linux
 package main
 
+import clay "../vendor/clay"
 import "core:c"
 import "core:flags"
 import "core:fmt"
 import "core:math"
 import "core:os"
 import "core:strings"
-import clay "vendor/clay"
 import sdl "vendor:sdl3"
 import ttf "vendor:sdl3/ttf"
 
@@ -92,8 +92,7 @@ run :: proc() -> int {
 	defer if hand != nil {sdl.DestroyCursor(hand)}
 	text_cursor := sdl.CreateSystemCursor(.TEXT)
 	defer if text_cursor != nil {sdl.DestroyCursor(text_cursor)}
-	font_c := strings.clone_to_cstring(font_path)
-	defer delete(font_c)
+	font_c := strings.clone_to_cstring(font_path, context.temp_allocator)
 	font_points := desktop_font_points()
 	font := ttf.OpenFont(font_c, font_points)
 	if font ==
@@ -147,6 +146,7 @@ run :: proc() -> int {
 		dirty = autoscroll_update(&b, g, sdl.GetTicks()) || dirty
 		dirty = file_open_poll(&b) || dirty
 		dirty = header_update(&b.header, sdl.GetTicks()) || dirty
+		dirty = path_edit_update(&b, sdl.GetTicks()) || dirty
 		dirty = browser_message_update(&b, sdl.GetTicks()) || dirty
 		dirty = archive_prompt_update(&b) || dirty
 		path_edit_sync_input(&b.header.edit, window, &password_input)

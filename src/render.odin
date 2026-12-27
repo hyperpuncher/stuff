@@ -1,5 +1,6 @@
 package main
 
+import clay "../vendor/clay"
 import "core:c"
 import "core:container/lru"
 import "core:fmt"
@@ -7,7 +8,6 @@ import "core:math"
 import "core:os"
 import "core:strings"
 import "core:unicode/utf8"
-import clay "vendor/clay"
 import sdl "vendor:sdl3"
 import image "vendor:sdl3/image"
 import ttf "vendor:sdl3/ttf"
@@ -34,14 +34,15 @@ Icon :: enum {
 	PlaceVideos,
 	PlaceFilesystem,
 	Unmount,
+	Cut,
 	CopyPath,
 	Paste,
 	Rename,
 	NewFolder,
 	Restore,
 	OpenWith,
+	OpenTerminal,
 	Trash,
-	SelectAll,
 	Check,
 	Close,
 	ChevronRight,
@@ -55,45 +56,46 @@ Icon :: enum {
 }
 
 ICON_SOURCES :: [Icon]string {
-	.File            = #load("vendor/lucide/file.svg"),
-	.Folder          = #load("vendor/lucide/folder.svg"),
-	.Symlink         = #load("vendor/lucide/file-symlink.svg"),
-	.Document        = #load("vendor/lucide/file-text.svg"),
-	.Code            = #load("vendor/lucide/file-code.svg"),
-	.Image           = #load("vendor/lucide/file-image.svg"),
-	.Audio           = #load("vendor/lucide/file-music.svg"),
-	.Video           = #load("vendor/lucide/file-video-camera.svg"),
-	.Archive         = #load("vendor/lucide/file-archive.svg"),
-	.Spreadsheet     = #load("vendor/lucide/file-spreadsheet.svg"),
-	.Font            = #load("vendor/lucide/file-type.svg"),
-	.Terminal        = #load("vendor/lucide/file-terminal.svg"),
-	.Database        = #load("vendor/lucide/file-database.svg"),
-	.PlaceHome       = #load("vendor/lucide/house.svg"),
-	.PlaceDesktop    = #load("vendor/lucide/monitor.svg"),
-	.PlaceDownloads  = #load("vendor/lucide/folder-down.svg"),
-	.PlacePictures   = #load("vendor/lucide/image.svg"),
-	.PlaceMusic      = #load("vendor/lucide/eighth-notes.svg"),
-	.PlaceVideos     = #load("vendor/lucide/film.svg"),
-	.PlaceFilesystem = #load("vendor/lucide/hard-drive.svg"),
-	.Unmount         = #load("vendor/lucide/eject.svg"),
-	.CopyPath        = #load("vendor/lucide/copy.svg"),
-	.Paste           = #load("vendor/lucide/clipboard-paste.svg"),
-	.Rename          = #load("vendor/lucide/pencil.svg"),
-	.NewFolder       = #load("vendor/lucide/folder-plus.svg"),
-	.Restore         = #load("vendor/lucide/undo-2.svg"),
-	.OpenWith        = #load("vendor/lucide/app-window.svg"),
-	.Trash           = #load("vendor/lucide/trash.svg"),
-	.SelectAll       = #load("vendor/lucide/list-checks.svg"),
-	.Check           = #load("vendor/lucide/check.svg"),
-	.Close           = #load("vendor/lucide/x.svg"),
-	.ChevronRight    = #load("vendor/lucide/chevron-right.svg"),
-	.SortAscending   = #load("vendor/lucide/chevron-down.svg"),
-	.SortDescending  = #load("vendor/lucide/chevron-up.svg"),
-	.Move            = #load("vendor/lucide/move.svg"),
-	.MoveHorizontal  = #load("vendor/lucide/move-horizontal.svg"),
-	.MoveVertical    = #load("vendor/lucide/move-vertical.svg"),
-	.ListView        = #load("vendor/lucide/list.svg"),
-	.IconView        = #load("vendor/lucide/layout-grid.svg"),
+	.File            = #load("../vendor/lucide/file.svg"),
+	.Folder          = #load("../vendor/lucide/folder.svg"),
+	.Symlink         = #load("../vendor/lucide/file-symlink.svg"),
+	.Document        = #load("../vendor/lucide/file-text.svg"),
+	.Code            = #load("../vendor/lucide/file-code.svg"),
+	.Image           = #load("../vendor/lucide/file-image.svg"),
+	.Audio           = #load("../vendor/lucide/file-music.svg"),
+	.Video           = #load("../vendor/lucide/file-video-camera.svg"),
+	.Archive         = #load("../vendor/lucide/file-archive.svg"),
+	.Spreadsheet     = #load("../vendor/lucide/file-spreadsheet.svg"),
+	.Font            = #load("../vendor/lucide/file-type.svg"),
+	.Terminal        = #load("../vendor/lucide/file-terminal.svg"),
+	.Database        = #load("../vendor/lucide/file-database.svg"),
+	.PlaceHome       = #load("../vendor/lucide/house.svg"),
+	.PlaceDesktop    = #load("../vendor/lucide/monitor.svg"),
+	.PlaceDownloads  = #load("../vendor/lucide/folder-down.svg"),
+	.PlacePictures   = #load("../vendor/lucide/image.svg"),
+	.PlaceMusic      = #load("../vendor/lucide/eighth-notes.svg"),
+	.PlaceVideos     = #load("../vendor/lucide/film.svg"),
+	.PlaceFilesystem = #load("../vendor/lucide/hard-drive.svg"),
+	.Unmount         = #load("../vendor/lucide/eject.svg"),
+	.Cut             = #load("../vendor/lucide/scissors.svg"),
+	.CopyPath        = #load("../vendor/lucide/copy.svg"),
+	.Paste           = #load("../vendor/lucide/clipboard-paste.svg"),
+	.Rename          = #load("../vendor/lucide/pencil.svg"),
+	.NewFolder       = #load("../vendor/lucide/folder-plus.svg"),
+	.Restore         = #load("../vendor/lucide/undo-2.svg"),
+	.OpenWith        = #load("../vendor/lucide/app-window.svg"),
+	.OpenTerminal    = #load("../vendor/lucide/terminal.svg"),
+	.Trash           = #load("../vendor/lucide/trash.svg"),
+	.Check           = #load("../vendor/lucide/check.svg"),
+	.Close           = #load("../vendor/lucide/x.svg"),
+	.ChevronRight    = #load("../vendor/lucide/chevron-right.svg"),
+	.SortAscending   = #load("../vendor/lucide/chevron-down.svg"),
+	.SortDescending  = #load("../vendor/lucide/chevron-up.svg"),
+	.Move            = #load("../vendor/lucide/move.svg"),
+	.MoveHorizontal  = #load("../vendor/lucide/move-horizontal.svg"),
+	.MoveVertical    = #load("../vendor/lucide/move-vertical.svg"),
+	.ListView        = #load("../vendor/lucide/list.svg"),
+	.IconView        = #load("../vendor/lucide/layout-grid.svg"),
 }
 
 entry_icon :: proc(entry: os.File_Info) -> Icon {
@@ -224,6 +226,7 @@ Painter :: struct {
 	menu_shadow:       ^sdl.Texture,
 	menu_shadow_size:  [2]i32,
 	menu_shadow_scale: f32,
+	menu_shadow_dark:  bool,
 }
 
 // The returned path is owned. No font data is copied into the executable.
@@ -246,7 +249,7 @@ sdl_check :: proc(ok: bool) {
 }
 
 window_icon :: proc(window: ^sdl.Window) {
-	svg :: #load("assets/stuff.svg")
+	svg :: #load("../assets/stuff.svg")
 	stream := sdl.IOFromConstMem(raw_data(svg), uint(len(svg)))
 	assert(stream != nil, string(sdl.GetError()))
 	defer sdl.CloseIO(stream)
@@ -691,11 +694,13 @@ paint :: proc(p: ^Painter, commands: clay.ClayArray(clay.RenderCommand), width, 
 			if len(clips) > 0 {parent = clips[len(clips) - 1]}
 			left, top := parent.x, parent.y
 			right, bottom := parent.x + parent.w, parent.y + parent.h
-			if cmd.renderData.clip.horizontal {
+			// Floating clip roots emit .ScissorStart without per-axis flags; clip both axes.
+			both := !cmd.renderData.clip.horizontal && !cmd.renderData.clip.vertical
+			if cmd.renderData.clip.horizontal || both {
 				left = max(left, i32(math.floor(b.x)))
 				right = min(right, i32(math.ceil(b.x + b.width)))
 			}
-			if cmd.renderData.clip.vertical {
+			if cmd.renderData.clip.vertical || both {
 				top = max(top, i32(math.floor(b.y)))
 				bottom = min(bottom, i32(math.ceil(b.y + b.height)))
 			}

@@ -1,11 +1,11 @@
 #+build linux
 package main
 
+import clay "../vendor/clay"
 import "core:fmt"
 import "core:os"
 import "core:strings"
 import "core:testing"
-import clay "vendor/clay"
 import sdl "vendor:sdl3"
 
 @(test)
@@ -38,9 +38,10 @@ rename_and_new_folder_keep_conflicts_and_support_history :: proc(t: ^testing.T) 
 	}
 	_ = handle_event(&b, &event, g, &running)
 	testing.expect(t, b.header.edit.active && b.header.edit.mode == .Rename)
+	testing.expect_value(t, b.header.edit.text.selection, [2]int{0, 1})
 	testing.expect_value(
 		t,
-		strings.to_string(b.header.edit.buffer)[:b.header.edit.text.selection[0]],
+		strings.to_string(b.header.edit.buffer)[:b.header.edit.text.selection[1]],
 		"a",
 	)
 	event.key.key, event.key.mod = sdl.K_N, sdl.KMOD_CTRL | sdl.KMOD_SHIFT
@@ -68,10 +69,11 @@ rename_and_new_folder_keep_conflicts_and_support_history :: proc(t: ^testing.T) 
 	testing.expect_value(t, b.entries[b.visible[b.selected]].name, "a.txt")
 	testing.expect_value(t, file_history_test_step(t, &b, home, true), 0)
 	testing.expect(t, os.exists(renamed))
+	selection_clear(&b)
 	menu_execute(&b, .New_Folder)
 	testing.expect(t, b.header.edit.active && b.header.edit.mode == .New_Folder)
 	testing.expect_value(t, b.header.edit.source, root)
-	testing.expect_value(t, len(b.marks), 1)
+	testing.expect_value(t, len(b.marks), 0)
 	event.key.key = sdl.K_ESCAPE
 	_ = handle_event(&b, &event, g, &running)
 	event.key.key, event.key.mod = sdl.K_N, sdl.KMOD_CTRL | sdl.KMOD_SHIFT

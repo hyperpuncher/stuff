@@ -1,11 +1,11 @@
 package main
 
+import clay "../vendor/clay"
 import "core:fmt"
 import "core:mem"
 import "core:os"
 import "core:strings"
 import text_edit "core:text/edit"
-import clay "vendor/clay"
 
 archive_extract_start :: proc(b: ^Browser, source, target: string, password: string = "") -> bool {
 	if b.storage == nil ||
@@ -52,9 +52,9 @@ archive_dialog_start :: proc(b: ^Browser) {
 	name := "archive"
 	if len(edit.sources) == 1 {name = os.base(edit.sources[0])}
 	path_edit_init(b, fmt.tprintf("%s.zip", name))
-	text_edit.perform_command(&edit.text, .Select_All)
-	edit.text.selection[0] = len(name)
+	edit.text.selection = {0, len(name)}
 	edit.active = true
+	path_edit_caret_reset(edit)
 	b.menu.active, b.places.focused, b.drag = false, false, {}
 	browser_message(b, "")
 }
@@ -72,7 +72,7 @@ archive_dialog_format :: proc(b: ^Browser, format: Archive_Format) {
 	   valid {stem = value[:len(value) - len(ARCHIVE_SUFFIX[previous])]}
 	text_edit.perform_command(&edit.text, .Select_All)
 	path_edit_replace(b, fmt.tprintf("%s%s", stem, ARCHIVE_SUFFIX[format]))
-	edit.text.selection = {len(stem), 0}
+	edit.text.selection = {0, len(stem)}
 }
 
 archive_dialog_submit :: proc(b: ^Browser) {
@@ -108,6 +108,7 @@ archive_prompt_update :: proc(b: ^Browser) -> bool {
 	edit.mode, edit.source, edit.parent = .Password, request.source, request.target
 	path_edit_init(b, "")
 	edit.active = true
+	path_edit_caret_reset(edit)
 	b.places.focused, b.drag = false, {}
 	return true
 }
@@ -118,7 +119,7 @@ archive_format_target :: proc(b: ^Browser, x, y: f32) -> int {
 	return -1
 }
 
-archive_format_layout :: proc(b: ^Browser, g: Geometry) {
+archive_format_layout :: proc(b: ^Browser, g: Geometry, p: ^Painter) {
 	if clay.UI()(
 	{
 		layout = {
@@ -137,6 +138,7 @@ archive_format_layout :: proc(b: ^Browser, g: Geometry) {
 			{
 				layout = {
 					sizing = {clay.SizingGrow(), clay.SizingGrow()},
+					padding = {bottom = button_optical_pad_bottom(p.font, g.scale)},
 					childAlignment = {x = .Center, y = .Center},
 				},
 				backgroundColor = hover_color(

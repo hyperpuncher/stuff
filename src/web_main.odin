@@ -5,9 +5,9 @@ package main
 // SDL event it builds from DOM input, and web_frame on requestAnimationFrame.
 // The same layout, input, and paint code as the desktop app runs in between.
 
+import clay "../vendor/clay"
 import "base:runtime"
 import "core:c"
-import clay "vendor/clay"
 import sdl "vendor:sdl3"
 import ttf "vendor:sdl3/ttf"
 
@@ -131,6 +131,7 @@ web_frame :: proc "c" () -> i32 {
 	}
 	web.dirty = autoscroll_update(b, web.geometry, now) || web.dirty
 	web.dirty = header_update(&b.header, now) || web.dirty
+	web.dirty = path_edit_update(b, now) || web.dirty
 	web.dirty = browser_message_update(b, now) || web.dirty
 	web.dirty = archive_prompt_update(b) || web.dirty
 	if web.dirty {

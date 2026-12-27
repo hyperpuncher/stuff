@@ -1,12 +1,12 @@
 #+build linux
 package main
 
+import clay "../vendor/clay"
 import "core:fmt"
 import "core:math"
 import "core:os"
 import "core:strings"
 import "core:testing"
-import clay "vendor/clay"
 import sdl "vendor:sdl3"
 
 verify_selection_drag_rendering :: proc(t: ^testing.T, p: ^Painter) {
@@ -223,24 +223,50 @@ context_menu_preserves_groups_and_captures_input :: proc(t: ^testing.T) {
 	testing.expect(t, b.menu.active)
 	testing.expect_value(t, len(b.marks), 2)
 	b.menu.width = 160
+	// Multi-selection shows item actions + New Folder + Open Terminal (7 items).
+	item_box := menu_box(&b, g)
+	testing.expect_value(t, item_box.height, 7 * g.row + 8 * g.scale)
+	x, y := item_box.x + item_box.width / 2, item_box.y + 4 * g.scale + 1.5 * g.row
+	testing.expect_value(t, menu_action_at(&b, g, x, y), int(Menu_Action.Copy))
+	_ = pointer_move(&b, g, x, y)
+	testing.expect_value(t, b.hovered, clay.ID("menu-item", u32(Menu_Action.Copy)).id)
+	key := sdl.Event {
+		key = {type = .KEY_DOWN, key = sdl.K_HOME},
+	}
+	_ = handle_event(&b, &key, g, &running)
+	testing.expect_value(t, b.menu.selected, int(Menu_Action.Cut))
+	key.key.key = sdl.K_DOWN
+	_ = handle_event(&b, &key, g, &running)
+	testing.expect_value(t, b.menu.selected, int(Menu_Action.Copy))
+	// Empty-space click shows background actions only (Paste when available, New Folder, Select All).
+	empty := sdl.Event {
+		button = {
+			type = .MOUSE_BUTTON_DOWN,
+			button = sdl.BUTTON_RIGHT,
+			x = g.sidebar + 40,
+			y = g.list_top + 4 * g.row,
+		},
+	}
+	_ = handle_event(&b, &empty, g, &running)
+	testing.expect(t, b.menu.active && len(b.marks) == 0)
+	testing.expect(
+		t,
+		!menu_visible(&b, .Cut) &&
+		!menu_visible(&b, .Copy) &&
+		!menu_visible(&b, .Copy_Path) &&
+		!menu_visible(&b, .Trash),
+	)
+	testing.expect(t, menu_visible(&b, .New_Folder) && menu_visible(&b, .Terminal))
 	for paste in ([?]bool{false, true}) {
 		b.menu.paste = paste
-		box := menu_box(&b, g)
-		testing.expect_value(t, box.height, (paste ? 6 : 5) * g.row + 8 * g.scale)
-		x, y := box.x + box.width / 2, box.y + 4 * g.scale + 1.5 * g.row
-		expected: Menu_Action = paste ? .Paste : .New_Folder
-		testing.expect_value(t, menu_action_at(&b, g, x, y), int(expected))
-		_ = pointer_move(&b, g, x, y)
-		testing.expect_value(t, b.hovered, clay.ID("menu-item", u32(expected)).id)
-		key := sdl.Event {
-			key = {type = .KEY_DOWN, key = sdl.K_HOME},
-		}
-		_ = handle_event(&b, &key, g, &running)
-		testing.expect_value(t, b.menu.selected, int(Menu_Action.Copy))
-		key.key.key = sdl.K_DOWN
-		_ = handle_event(&b, &key, g, &running)
-		testing.expect_value(t, b.menu.selected, int(expected))
+		testing.expect_value(t, menu_visible(&b, .Paste), paste)
+		empty_box := menu_box(&b, g)
+		testing.expect_value(t, empty_box.height, (paste ? 3 : 2) * g.row + 8 * g.scale)
 	}
+	b.menu.active = false
+	selection_single(&b, 0)
+	selection_click(&b, 2, true, false)
+	_ = handle_event(&b, &event, g, &running)
 	event.button.y += g.row
 	_ = handle_event(&b, &event, g, &running)
 	testing.expect_value(t, len(b.marks), 1)
@@ -262,11 +288,10 @@ context_menu_preserves_groups_and_captures_input :: proc(t: ^testing.T) {
 		key = {type = .KEY_DOWN, key = sdl.K_END},
 	}
 	_ = handle_event(&b, &event, g, &running)
-	testing.expect_value(t, b.menu.selected, int(Menu_Action.Select_All))
-	event.key.key = sdl.K_RETURN
+	testing.expect_value(t, b.menu.selected, int(Menu_Action.Terminal))
+	event.key.key = sdl.K_ESCAPE
 	_ = handle_event(&b, &event, g, &running)
 	testing.expect(t, !b.menu.active)
-	testing.expect_value(t, len(b.marks), 3)
 }
 
 @(test)

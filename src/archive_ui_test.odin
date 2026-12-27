@@ -1,12 +1,12 @@
 #+build linux
 package main
 
+import clay "../vendor/clay"
 import "core:fmt"
 import "core:os"
 import "core:strings"
 import "core:sync"
 import "core:testing"
-import clay "vendor/clay"
 import sdl "vendor:sdl3"
 import ttf "vendor:sdl3/ttf"
 
@@ -197,6 +197,8 @@ verify_archive_dialog_rendering :: proc(t: ^testing.T, p: ^Painter) {
 			event := sdl.Event {
 				button = {type = .MOUSE_BUTTON_DOWN, button = sdl.BUTTON_LEFT, x = x, y = y},
 			}
+			testing.expect(t, handle_event(&b, &event, g, &running))
+			event.button.type = .MOUSE_BUTTON_UP
 			testing.expect(t, handle_event(&b, &event, g, &running))
 			testing.expect_value(t, b.header.edit.archive_format, format)
 			testing.expect_value(

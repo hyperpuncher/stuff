@@ -1,5 +1,6 @@
 package main
 
+import clay "../vendor/clay"
 import "core:fmt"
 import "core:mem"
 import "core:os"
@@ -7,7 +8,6 @@ import "core:strings"
 import text_edit "core:text/edit"
 import "core:unicode"
 import "core:unicode/utf8"
-import clay "vendor/clay"
 import sdl "vendor:sdl3"
 import ttf "vendor:sdl3/ttf"
 
@@ -18,18 +18,23 @@ Edit_Mode :: enum {
 	New_Folder,
 	Compress,
 	Password,
+	Delete_Confirm,
 }
 
 edit_is_dialog :: proc(mode: Edit_Mode) -> bool {
 	#partial switch mode {
-	case .Rename, .New_Folder, .Compress, .Password:
+	case .Rename, .New_Folder, .Compress, .Password, .Delete_Confirm:
 		return true
 	}
 	return false
 }
 
+CARET_BLINK_MS :: u64(530)
+
 Path_Edit :: struct {
 	active, dragging:    bool,
+	caret_hidden:        bool,
+	blink_until:         u64,
 	mode:                Edit_Mode,
 	source, composition: string, // Owned; core edits the separate builder.
 	parent:              string,
@@ -68,13 +73,48 @@ path_edit_init :: proc(b: ^Browser, value: string) {
 	edit.text.clipboard_user_data = b
 }
 
+path_edit_caret_reset :: proc(edit: ^Path_Edit, now: u64 = 0) {
+	edit.caret_hidden = false
+	edit.blink_until = (now != 0 ? now : sdl.GetTicks()) + CARET_BLINK_MS
+}
+
+path_edit_caret_blinking :: proc(b: ^Browser) -> bool {
+	edit := &b.header.edit
+	if edit.mode == .Delete_Confirm {return false}
+	return(
+		edit.active &&
+		!b.unfocused &&
+		!edit.dragging &&
+		(!text_edit.has_selection(&edit.text) || edit.composition != "") \
+	)
+}
+
+path_edit_update :: proc(b: ^Browser, now: u64) -> bool {
+	edit := &b.header.edit
+	if !path_edit_caret_blinking(b) {
+		edit.blink_until = 0
+		was_hidden := edit.caret_hidden
+		edit.caret_hidden = false
+		return was_hidden
+	}
+	if edit.blink_until == 0 {
+		edit.blink_until = now + CARET_BLINK_MS
+		return false
+	}
+	if now < edit.blink_until {return false}
+	edit.caret_hidden = !edit.caret_hidden
+	edit.blink_until = now + CARET_BLINK_MS
+	return true
+}
+
 path_edit_start :: proc(b: ^Browser) {
 	search_end(b)
 	edit := &b.header.edit
 	if edit.mode != .Path {path_edit_end(edit)}
 	if !edit.active {path_edit_init(b, b.path)}
 	edit.active = true
-	text_edit.perform_command(&edit.text, .End)
+	path_edit_caret_reset(edit)
+	text_edit.perform_command(&edit.text, .Select_All)
 	b.menu.active, b.places.focused, b.drag = false, false, {}
 	browser_message(b, "")
 }
@@ -83,9 +123,9 @@ path_edit_box :: proc(g: Geometry, mode: Edit_Mode = .Path) -> clay.BoundingBox 
 	if edit_is_dialog(mode) {
 		box := file_dialog_box(g, mode)
 		return {
-			box.x + 8 * g.scale,
-			box.y + 8 * g.scale + (mode == .Password ? g.row : 0),
-			box.width - 16 * g.scale,
+			box.x + 12 * g.scale,
+			box.y + 12 * g.scale + (mode == .Password ? g.row : 0),
+			box.width - 24 * g.scale,
 			g.header - g.tabs - 8 * g.scale,
 		}
 	}
@@ -111,6 +151,7 @@ path_edit_changed :: proc(b: ^Browser) {
 	if len(edit.text.undo) > 100 {free(pop_front(&edit.text.undo), edit.text.undo_text_allocator)}
 	delete(edit.composition)
 	edit.composition = ""
+	path_edit_caret_reset(edit)
 	if edit.mode ==
 	   .Compress {if format, valid := archive_name_format(strings.to_string(edit.buffer)); valid {edit.archive_format = format}}
 	search_update(b)
@@ -240,6 +281,7 @@ path_edit_click :: proc(edit: ^Path_Edit, g: Geometry, x: f32, extend: bool) {
 	}
 	edit.text.selection[0] = cursor
 	if !extend {edit.text.selection[1] = cursor}
+	path_edit_caret_reset(edit)
 }
 
 path_edit_submit :: proc(b: ^Browser, edit: ^Path_Edit) -> os.Error {
@@ -304,7 +346,11 @@ path_edit_input :: proc(
 	   !edit.active &&
 	   event.button.button == sdl.BUTTON_LEFT {
 		box := path_edit_box(g)
-		if box_contains(box, event.button.x, event.button.y) {edit.active = true}
+		if box_contains(
+			box,
+			event.button.x,
+			event.button.y,
+		) {edit.active = true; path_edit_caret_reset(edit)}
 	}
 	if event.type == .KEY_DOWN &&
 	   event.key.key == sdl.K_R &&
@@ -339,27 +385,44 @@ path_edit_input :: proc(
 		return true, nil
 	case .TEXT_EDITING:
 		replace_owned(&edit.composition, string(event.edit.text))
+		path_edit_caret_reset(edit)
 		return true, nil
 	case .MOUSE_BUTTON_UP:
-		edit.dragging = false
+		if edit.dragging {edit.dragging = false; path_edit_caret_reset(edit)}
+		if event.button.button == sdl.BUTTON_LEFT && b.pressed != 0 && edit_is_dialog(edit.mode) {
+			was := b.pressed
+			b.pressed = 0
+			if format := archive_format_target(b, event.button.x, event.button.y);
+			   format >= 0 && was == clay.ID("archive-format", u32(format)).id {
+				archive_dialog_format(b, Archive_Format(format))
+			} else if was == clay.ID("file-dialog-cancel").id &&
+			   header_hit(clay.ID("file-dialog-cancel"), event.button.x, event.button.y) {
+				path_edit_end(edit)
+			} else if was == clay.ID("file-dialog-submit").id &&
+			   header_hit(clay.ID("file-dialog-submit"), event.button.x, event.button.y) {
+				file_dialog_submit(b)
+			}
+			return true, nil
+		}
 	case .MOUSE_WHEEL:
 		if edit_is_dialog(edit.mode) {return true, nil}
 	case .MOUSE_BUTTON_DOWN:
 		if edit_is_dialog(edit.mode) {
-			if format := archive_format_target(b, event.button.x, event.button.y); format >= 0 {
-				archive_dialog_format(b, Archive_Format(format))
-				return true, nil
+			if event.button.button == sdl.BUTTON_LEFT {
+				if format := archive_format_target(b, event.button.x, event.button.y);
+				   format >= 0 {
+					b.pressed = clay.ID("archive-format", u32(format)).id
+					return true, nil
+				}
+				if header_hit(clay.ID("file-dialog-cancel"), event.button.x, event.button.y) {
+					b.pressed = clay.ID("file-dialog-cancel").id
+					return true, nil
+				}
+				if header_hit(clay.ID("file-dialog-submit"), event.button.x, event.button.y) {
+					b.pressed = clay.ID("file-dialog-submit").id
+					return true, nil
+				}
 			}
-			if header_hit(
-				clay.ID("file-dialog-cancel"),
-				event.button.x,
-				event.button.y,
-			) {path_edit_end(edit); return true, nil}
-			if header_hit(
-				clay.ID("file-dialog-submit"),
-				event.button.x,
-				event.button.y,
-			) {file_dialog_submit(b); return true, nil}
 		}
 		box := path_edit_box(g, edit.mode)
 		if box_contains(box, event.button.x, event.button.y) {
@@ -381,13 +444,16 @@ path_edit_input :: proc(
 	case .KEY_DOWN:
 		ctrl, shift := event.key.mod & sdl.KMOD_CTRL != {}, event.key.mod & sdl.KMOD_SHIFT != {}
 		key := event.key.key
-		command := path_edit_key(key, ctrl, shift)
-		if command != .None {
-			if edit.mode == .Password && (command == .Copy || command == .Cut) {return true, nil}
-			text_edit.update_time(&edit.text)
-			path_edit_command(&edit.text, command)
-			path_edit_changed(b)
-			return true, nil
+		if edit.mode != .Delete_Confirm {
+			command := path_edit_key(key, ctrl, shift)
+			if command != .None {
+				if edit.mode == .Password &&
+				   (command == .Copy || command == .Cut) {return true, nil}
+				text_edit.update_time(&edit.text)
+				path_edit_command(&edit.text, command)
+				path_edit_changed(b)
+				return true, nil
+			}
 		}
 		switch key {
 		case sdl.K_ESCAPE:
@@ -409,12 +475,13 @@ path_edit_display :: proc(edit: ^Path_Edit, value: string) -> string {
 
 path_edit_sync_input :: proc(edit: ^Path_Edit, window: ^sdl.Window, password_input: ^bool) {
 	active := sdl.TextInputActive(window)
+	wants := edit.active && edit.mode != .Delete_Confirm
 	password := edit.mode == .Password
-	if active && (!edit.active || password_input^ != password) {
+	if active && (!wants || password_input^ != password) {
 		sdl_check(sdl.StopTextInput(window))
 		active = false
 	}
-	if !edit.active || active {return}
+	if !wants || active {return}
 	if password {
 		props := sdl.CreateProperties()
 		defer sdl.DestroyProperties(props)
@@ -501,18 +568,15 @@ path_edit_layout :: proc(b: ^Browser, g: Geometry, p: ^Painter) {
 			},
 			backgroundColor = theme.background,
 			cornerRadius = clay.CornerRadiusAll(5 * g.scale),
-			clip = {horizontal = true, vertical = true, childOffset = {-edit.offset, 0}},
 		},
 		) {
-			if clay.UI()(
+			if clay.UI(clay.ID("path-edit-clip"))(
 			{
 				layout = {
-					sizing = {
-						clay.SizingFixed(max(width, f32(text_width(p.font, display)))),
-						clay.SizingGrow(),
-					},
+					sizing = {clay.SizingGrow(), clay.SizingGrow()},
 					childAlignment = {y = .Center},
 				},
+				clip = {horizontal = true, vertical = true, childOffset = {-edit.offset, 0}},
 			},
 			) {
 				if low != high {
@@ -531,19 +595,23 @@ path_edit_layout :: proc(b: ^Browser, g: Geometry, p: ^Painter) {
 					},
 					) {}
 				}
-				// Shape the complete line once. Selection and caret never split or move it.
+				// Shape the complete line once and clip strictly to the visible input box.
 				if clay.UI(clay.ID("path-edit-text"))(
 				{
 					floating = {
 						attachTo = .Parent,
 						clipTo = .AttachedParent,
 						zIndex = edit_is_dialog(edit.mode) ? 6 : 1,
+						offset = {-edit.offset, 0},
 						attachment = {element = .LeftCenter, parent = .LeftCenter},
 						pointerCaptureMode = .Passthrough,
 					},
 				},
 				) {label(display == "" ? placeholder : display, display == "" ? theme.muted : theme.text, g.font_size)}
-				if edit.active && (low == high || edit.composition != "") {
+				if edit.active &&
+				   !b.unfocused &&
+				   !edit.caret_hidden &&
+				   (low == high || edit.composition != "") {
 					if clay.UI(clay.ID("path-edit-caret"))(
 					{
 						layout = {
@@ -556,7 +624,7 @@ path_edit_layout :: proc(b: ^Browser, g: Geometry, p: ^Painter) {
 							attachTo = .Parent,
 							clipTo = .AttachedParent,
 							zIndex = edit_is_dialog(edit.mode) ? 7 : 2,
-							offset = {cursor, 0},
+							offset = {cursor - edit.offset, 0},
 							attachment = {element = .LeftCenter, parent = .LeftCenter},
 							pointerCaptureMode = .Passthrough,
 						},
