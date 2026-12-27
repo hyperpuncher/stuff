@@ -441,13 +441,25 @@ native_wayland_file_drag :: proc(t: ^testing.T) {
 			    len(b.transfers) >
 				    0) {drag_test_pump(&b, g, renderer); time.sleep(time.Millisecond)}
 	testing.expect(t, os.exists(copied))
-	testing.expect(t, os.exists(fmt.tprintf("%s/source.txt", files)))
+	testing.expect(t, !os.exists(fmt.tprintf("%s/source.txt", files)))
 	testing.expect_value(t, len(b.undo_files), 1)
 	testing.expect(t, os.exists(fmt.tprintf("%s/dest/source two.txt", files)))
 	clipboard := sdl.GetClipboardText()
 	testing.expect_value(t, string(cast(cstring)clipboard), "drag clipboard sentinel")
 	sdl.free(clipboard)
 	testing.expect_value(t, b.status_error, "")
+	// Undo the same-drive move so both files return to the folder for the peer drag.
+	home := fmt.tprintf("%s/data/Trash", root)
+	testing.expect_value(t, file_history_test_step(t, &b, home, false), 0)
+	testing.expect(t, !os.exists(copied))
+	testing.expect(t, os.exists(fmt.tprintf("%s/source.txt", files)))
+	testing.expect(t, os.exists(fmt.tprintf("%s/source two.txt", files)))
+	testing.expect(t, browser_load(&b, files) == nil)
+	selection_clear(&b)
+	for source_idx, row in b.visible {
+		if b.entries[source_idx].type == .Regular {selection_mark(&b, row, true)}
+	}
+	drag_test_pump(&b, g, renderer)
 	// A second process uses SDL's unmodified receiving backend.
 	peer := drag_test_spawn_peer("receive", root)
 	if peer == nil {testing.expect(t, false, "cannot start external receiving client"); return}
@@ -496,8 +508,8 @@ native_wayland_file_drag :: proc(t: ^testing.T) {
 	for (!os.exists(fmt.tprintf("%s/dest/incoming.txt", files)) || len(b.transfers) > 0) &&
 	    sdl.GetTicks() < deadline {drag_test_pump(&b, g, renderer); time.sleep(time.Millisecond)}
 	testing.expect(t, os.exists(fmt.tprintf("%s/dest/incoming.txt", files)))
-	testing.expect(t, os.exists(fmt.tprintf("%s/peer-files/incoming.txt", root)))
-	testing.expect_value(t, len(b.undo_files), 2)
+	testing.expect(t, !os.exists(fmt.tprintf("%s/peer-files/incoming.txt", root)))
+	testing.expect_value(t, len(b.undo_files), 1)
 	testing.expect_value(t, b.status_error, "")
 	content, content_err := os.read_entire_file(
 		fmt.tprintf("%s/dest/incoming.txt", files),
@@ -506,8 +518,7 @@ native_wayland_file_drag :: proc(t: ^testing.T) {
 	testing.expect(t, content_err == nil)
 	testing.expect_value(t, string(content), "external content")
 	delete(content)
-	// Reverse the actual incoming drop with an isolated trash directory.
-	home := fmt.tprintf("%s/data/Trash", root)
+	// Reverse the actual incoming drop.
 	testing.expect_value(t, file_history_test_step(t, &b, home, false), 0)
 	testing.expect(t, !os.exists(fmt.tprintf("%s/dest/incoming.txt", files)))
 	testing.expect(t, os.exists(fmt.tprintf("%s/peer-files/incoming.txt", root)))
@@ -520,7 +531,7 @@ native_wayland_file_drag :: proc(t: ^testing.T) {
 	    sdl.GetTicks() < deadline {drag_test_pump(&b, g, renderer); time.sleep(time.Millisecond)}
 	testing.expect(t, b.file_drag.source == nil)
 	testing.expect(t, len(b.transfers) == 0)
-	testing.expect_value(t, len(b.undo_files), 2)
+	testing.expect_value(t, len(b.undo_files), 1)
 	testing.expect(t, os.exists(fmt.tprintf("%s/source.txt", files)))
 	testing.expect(t, os.exists(fmt.tprintf("%s/source two.txt", files)))
 }
