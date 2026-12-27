@@ -33,12 +33,13 @@ jobs:
                   pattern: stuff-*
                   path: build/release
                   merge-multiple: true
+                  skip-decompress: true
             - uses: hyperpuncher/actions/release-notes@v1
               id: notes
             - name: publish release
               env:
                   NOTES: ${{ steps.notes.outputs.path }}
-              run: gh release create "$GITHUB_REF_NAME" build/release/stuff-linux-*.tar.zst --repo "$GITHUB_REPOSITORY" --verify-tag --title "$GITHUB_REF_NAME" --notes-file "$NOTES"
+              run: gh release create "$GITHUB_REF_NAME" build/release/stuff-linux-*.tar.zst build/release/stuff-linux-*.deb --repo "$GITHUB_REPOSITORY" --verify-tag --title "$GITHUB_REF_NAME" --notes-file "$NOTES"
 
     aur:
         needs: release

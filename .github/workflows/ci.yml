@@ -21,8 +21,10 @@ jobs:
             matrix:
                 include:
                     - arch: x64
+                      deb_arch: amd64
                       runner: ubuntu-26.04
                     - arch: arm64
+                      deb_arch: arm64
                       runner: ubuntu-26.04-arm
         runs-on: ${{ matrix.runner }}
         timeout-minutes: 30
@@ -39,25 +41,36 @@ jobs:
             - name: install system packages
               run: |
                   sudo apt-get update
-                  sudo apt-get install -y --no-install-recommends just libsdl3-dev libsdl3-image-dev libsdl3-ttf-dev fontconfig libarchive-dev libdbus-1-dev libudev-dev libwayland-dev dbus-daemon fonts-dejavu-core labwc desktop-file-utils
+                  sudo apt-get install -y --no-install-recommends just libsdl3-dev libsdl3-image-dev libsdl3-ttf-dev fontconfig libarchive-dev libdbus-1-dev libwayland-dev dbus-daemon fonts-dejavu-core labwc desktop-file-utils
             - uses: laytan/setup-odin@v2
               with:
                   token: ${{ github.token }}
                   release: dev-2026-12a
-            - name: build vendor stb libraries
-              run: |
-                  root=$(odin root)
-                  if [[ ! -f $root/vendor/stb/lib/stb_image.a ]]; then
-                    bash "$root/vendor/stb/src/build_stb.sh" unix
-                  fi
             - name: check and test
               run: |
                   just check test test-drag smoke check-packaging
-            - name: archive
+            - name: bundle
               run: just bundle
+            - name: package deb
+              run: |
+                  if [[ $GITHUB_REF == refs/tags/v* ]]; then
+                    version=${GITHUB_REF#refs/tags/v}
+                  else
+                    version="0.0.0~git.${GITHUB_SHA:0:12}"
+                  fi
+                  just deb "$version"
+                  deb="build/release/stuff-linux-${{ matrix.deb_arch }}.deb"
+                  dpkg-deb -I "$deb"
+                  sudo apt-get install -y --no-install-recommends "./$deb"
+                  test -x /usr/bin/stuff
             - uses: actions/upload-artifact@v7
               with:
                   path: build/release/stuff-linux-${{ matrix.arch }}.tar.zst
+                  archive: false
+                  if-no-files-found: error
+            - uses: actions/upload-artifact@v7
+              with:
+                  path: build/release/stuff-linux-${{ matrix.deb_arch }}.deb
                   archive: false
                   if-no-files-found: error
 
@@ -65,5 +78,4 @@ jobs:
         uses: hyperpuncher/actions/.github/workflows/aur-check.yml@v1
         with:
             odin_release: dev-2026-12a
-            pacman_packages: dbus fontconfig glib2 libarchive hicolor-icon-theme sdl3 sdl3_image sdl3_ttf systemd-libs udisks2 wayland ttf-dejavu
-            build_stb: true
+            pacman_packages: dbus fontconfig glib2 libarchive hicolor-icon-theme sdl3 sdl3_image sdl3_ttf udisks2 wayland ttf-dejavu
