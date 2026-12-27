@@ -289,12 +289,40 @@ demo_record :: proc(op: ^File_Operation) {
 		switch op.kind {
 		case .Copy:
 			err = demo_copy_into(op, source)
+		case .Move:
+			parent, name := os.split_path(source)
+			if strings.trim_suffix(parent, "/") != strings.trim_suffix(op.target, "/") {
+				destination :=
+					op.target == "/" ? fmt.aprintf("/%s", name) : fmt.aprintf("%s/%s", op.target, name)
+				defer delete(destination)
+				before := demo_find(source)
+				err = demo_move(source, destination)
+				if err == nil {
+					append(
+						&op.changes,
+						File_Change {
+							path = strings.clone(source),
+							alternate = strings.clone(destination),
+							device = 1,
+							inode = u128(demo.nodes[before].inode),
+						},
+					)
+				}
+			}
 		case .Extract:
 			err = demo_extract(op, source)
 		case .Trash:
 			change: File_Change
 			err = demo_trash(source, &change)
 			if err == nil {append(&op.changes, change)}
+		case .Delete:
+			demo.used -= demo_bytes(source)
+			demo_remove(source)
+			if original, ok := demo.origins[source]; ok {
+				delete_key(&demo.origins, source)
+				delete(original)
+			}
+			append(&op.applied, File_Change{path = strings.clone(source)})
 		case .Rename:
 			before := demo_find(source)
 			err = demo_move(source, op.destination)
@@ -338,24 +366,21 @@ demo_record :: proc(op: ^File_Operation) {
 // Mirrors file_history_run: undo moves created items to the trash and brings
 // trashed items back; rename swaps the two names.
 demo_history :: proc(op: ^File_Operation) {
-	to_trash :=
-		op.kind in File_Action_Set{.Copy, .Compress, .Extract, .New_Folder, .Restore} &&
-			op.history == .Undo ||
-		op.kind == .Trash && op.history == .Redo
+	to_trash := file_history_to_trash(op)
 	changes := op.changes
 	op.changes = nil
 	defer delete(changes)
 	#reverse for current in changes {
 		change := current
-		from :=
-			to_trash || op.kind == .Rename && op.history == .Redo ? change.path : change.alternate
+		moved := op.kind == .Rename || op.kind == .Move
+		from := to_trash || moved && op.history == .Redo ? change.path : change.alternate
 		err := demo_check(change, from)
 		if err == nil {
 			if to_trash {
 				next: File_Change
 				err = demo_trash(from, &next)
 				if err == nil {file_change_destroy(change); change = next}
-			} else if op.kind == .Rename {
+			} else if moved {
 				err = demo_move(from, op.history == .Redo ? change.alternate : change.path)
 			} else {err = demo_restore(change)}
 		}
@@ -500,6 +525,10 @@ preview_texture :: proc(s: ^Preview_Service, path: string) -> ^sdl.Texture {
 	return demo_preview(raw_data(node.image), len(node.image))
 }
 
+open_terminal :: proc(b: ^Browser, dir: string) {
+	browser_message(b, fmt.tprintf("the desktop would open a terminal in %s", dir))
+}
+
 file_open :: proc(b: ^Browser, path: string) {
 	browser_message(b, "")
 	index := demo_find(path)
@@ -538,6 +567,8 @@ drag_source_begin :: proc(d: ^File_Drag) -> rawptr {
 	d.receiving = true
 	return d
 }
+
+file_drop_action :: proc(paths: []string, target: string) -> File_Action {return .Move}
 
 file_drop_input :: proc(b: ^Browser, event: ^sdl.Event, g: Geometry) -> bool {
 	d := b.file_drag

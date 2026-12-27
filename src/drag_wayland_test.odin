@@ -465,7 +465,7 @@ native_wayland_file_drag :: proc(t: ^testing.T) {
 		context.allocator,
 	)
 	testing.expect(t, read_err == nil)
-	received_paths, valid := file_uri_paths(string(received), false)
+	received_paths, _, valid := file_uri_paths(string(received), false)
 	first, second := false, false
 	for path in received_paths {
 		first = first || path == fmt.tprintf("%s/source.txt", files)

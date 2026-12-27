@@ -1,6 +1,7 @@
 #+build linux
 package main
 
+import clay "../vendor/clay"
 import "core:fmt"
 import "core:mem"
 import "core:os"
@@ -10,7 +11,6 @@ import linux "core:sys/linux"
 import "core:testing"
 import "core:thread"
 import "core:time"
-import clay "vendor/clay"
 import sdl "vendor:sdl3"
 
 @(test)
@@ -214,9 +214,10 @@ parallel_copies_cancel_independently_and_do_not_overwrite :: proc(t: ^testing.T)
 	// Hold result publication so all three workers remain active until checked.
 	sync.mutex_lock(&b.storage.mutex)
 	for _ in 0 ..< 3 {
-		paths: [dynamic]string
-		append(&paths, strings.clone(source))
-		file_drop_start(&b, paths, dest)
+		op := new(File_Operation)
+		op.kind, op.target = .Copy, strings.clone(dest)
+		append(&op.sources, strings.clone(source))
+		if !file_operation_launch(&b, op) {file_operation_destroy(op)}
 	}
 	testing.expect_value(t, len(b.transfers), 3)
 	for job in b.transfers {testing.expect(t, job.op.worker != nil)}
@@ -380,11 +381,16 @@ verify_file_progress_layout :: proc(t: ^testing.T, p: ^Painter) {
 		},
 	}
 	testing.expect(t, handle_event(&b, &event, g, &running))
+	event.button.type = .MOUSE_BUTTON_UP
+	testing.expect(t, handle_event(&b, &event, g, &running))
 	testing.expect(t, sync.atomic_load(&fixtures[0].cancel))
 	b.header.edit.active, b.header.edit.waiting = false, nil
 	_ = layout(&b, g, p)
 	box = clay.GetElementData(clay.ID("transfer-cancel", 1)).boundingBox
+	event.button.type = .MOUSE_BUTTON_DOWN
 	event.button.x, event.button.y = box.x + box.width / 2, box.y + box.height / 2
+	testing.expect(t, handle_event(&b, &event, g, &running))
+	event.button.type = .MOUSE_BUTTON_UP
 	testing.expect(t, handle_event(&b, &event, g, &running))
 	testing.expect_value(t, len(b.transfers), 3)
 	testing.expect(t, sync.atomic_load(&fixtures[1].cancel))

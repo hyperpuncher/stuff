@@ -5,6 +5,7 @@ import "core:fmt"
 import "core:os"
 import "core:strings"
 import "core:testing"
+import text_edit "core:text/edit"
 import "core:time"
 import sdl "vendor:sdl3"
 
@@ -188,6 +189,7 @@ background_history_shortcuts_respect_input_focus_and_navigation :: proc(t: ^test
 	testing.expect_value(t, len(b.undo_files), 1)
 	g, running := geometry(960, 640, 1), true
 	path_edit_start(&b)
+	text_edit.perform_command(&b.header.edit.text, .End)
 	path_edit_replace(&b, "draft")
 	event := sdl.Event {
 		key = {type = .KEY_DOWN, key = sdl.K_Z, mod = sdl.KMOD_CTRL},
@@ -216,4 +218,62 @@ background_history_shortcuts_respect_input_focus_and_navigation :: proc(t: ^test
 	testing.expect(t, os.exists(fmt.tprintf("%s/source", dest)))
 	testing.expect_value(t, len(b.undo_files), 1)
 	testing.expect_value(t, b.status_error, "")
+}
+
+@(test)
+cut_and_paste_moves_files_and_supports_undo_redo :: proc(t: ^testing.T) {
+	if !sdl.Init({.VIDEO}) {testing.fail_now(t, string(sdl.GetError()))}
+	defer sdl.Quit()
+	root, err := os.make_directory_temp("/tmp", "stuff-move-test-", context.allocator)
+	if err != nil {testing.fail_now(t, "cannot create move fixture")}
+	defer delete(root)
+	defer os.remove_all(root)
+	dest, source := fmt.aprintf("%s/dest", root), fmt.aprintf("%s/item.txt", root)
+	moved := fmt.aprintf("%s/dest/item.txt", root)
+	defer delete(dest)
+	defer delete(source)
+	defer delete(moved)
+	testing.expect(t, os.make_directory(dest) == nil)
+	testing.expect(t, os.write_entire_file(source, "moved payload") == nil)
+	testing.expect_value(t, file_drop_action([]string{source}, dest), File_Action.Move)
+	b: Browser
+	defer browser_destroy(&b)
+	testing.expect(t, browser_load(&b, root) == nil)
+	b.storage = storage_start(root)
+	if b.storage == nil {testing.fail_now(t, "cannot start storage")}
+	for source_idx, i in b.visible {
+		if b.entries[source_idx].name == "item.txt" {selection_single(&b, i); break}
+	}
+	file_clipboard_copy(&b, cut = true)
+	testing.expect(t, b.cut_paths[source])
+	testing.expect(t, browser_navigate(&b, dest) == nil)
+	file_operation_start(&b, false)
+	file_history_test_wait(t, &b)
+	testing.expect(t, !os.exists(source) && os.exists(moved))
+	testing.expect(t, !file_clipboard_has_files())
+	testing.expect_value(t, len(b.undo_files), 1)
+	// Undo moves it back; redo moves it into dest again.
+	file_history_start(&b, false)
+	file_history_test_wait(t, &b)
+	testing.expect(t, os.exists(source) && !os.exists(moved))
+	file_history_start(&b, true)
+	file_history_test_wait(t, &b)
+	testing.expect(t, !os.exists(source) && os.exists(moved))
+	testing.expect_value(t, b.status_error, "")
+	// Copy path puts the selected file path on the text clipboard.
+	file_clipboard_copy_paths(&b)
+	copied := sdl.GetClipboardText()
+	testing.expect(t, copied != nil)
+	if copied != nil {
+		testing.expect_value(t, string(cast(cstring)copied), moved)
+		sdl.free(copied)
+	}
+	// Permanent delete removes the file without adding undo history.
+	prev_undo := len(b.undo_files)
+	file_delete_dialog_start(&b)
+	testing.expect(t, b.header.edit.active && b.header.edit.mode == .Delete_Confirm)
+	file_dialog_submit(&b)
+	file_history_test_wait(t, &b)
+	testing.expect(t, !b.header.edit.active && !os.exists(moved))
+	testing.expect_value(t, len(b.undo_files), prev_undo)
 }

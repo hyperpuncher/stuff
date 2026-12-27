@@ -1,7 +1,7 @@
 package main
 
+import clay "../vendor/clay"
 import "core:sync"
-import clay "vendor/clay"
 import sdl "vendor:sdl3"
 
 File_Progress :: struct {
@@ -93,8 +93,17 @@ file_progress_input :: proc(b: ^Browser, event: ^sdl.Event, g: Geometry) -> bool
 		if event.button.button != sdl.BUTTON_LEFT {return false}
 		index := file_transfer_hit(b, g, event.button.x, event.button.y)
 		if index < 0 {return false}
-		file_transfer_cancel(b, index)
+		b.pressed = clay.ID("transfer-cancel", u32(index)).id
 		return true
+	case .MOUSE_BUTTON_UP:
+		if event.button.button != sdl.BUTTON_LEFT || b.pressed == 0 {return false}
+		index := file_transfer_hit(b, g, event.button.x, event.button.y)
+		if index >= 0 && b.pressed == clay.ID("transfer-cancel", u32(index)).id {
+			b.pressed = 0
+			file_transfer_cancel(b, index)
+			return true
+		}
+		return false
 	}
 	return false
 }
@@ -103,9 +112,11 @@ file_progress_input :: proc(b: ^Browser, event: ^sdl.Event, g: Geometry) -> bool
 @(rodata)
 FILE_ACTION_ICONS := [File_Action]Icon {
 	.Copy        = .CopyPath,
+	.Move        = .Cut,
 	.Compress    = .Archive,
 	.Extract     = .Archive,
 	.Trash       = .Trash,
+	.Delete      = .Trash,
 	.List_Trash  = .Trash,
 	.Empty_Trash = .Trash,
 	.Rename      = .Rename,

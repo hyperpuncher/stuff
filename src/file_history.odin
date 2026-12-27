@@ -5,9 +5,11 @@ import "core:strings"
 
 File_Action :: enum {
 	Copy,
+	Move,
 	Compress,
 	Extract,
 	Trash,
+	Delete,
 	Rename,
 	New_Folder,
 	Restore,
@@ -22,9 +24,11 @@ File_Action_Set :: bit_set[File_Action]
 @(rodata)
 FILE_ACTION_VERBS := [File_Action]string {
 	.Copy        = "copy",
+	.Move        = "move",
 	.Compress    = "compress",
 	.Extract     = "extract",
 	.Trash       = "move to trash",
+	.Delete      = "delete",
 	.Rename      = "rename",
 	.New_Folder  = "create folder",
 	.Restore     = "restore",
@@ -123,6 +127,14 @@ file_history_start :: proc(b: ^Browser, redo: bool) {
 		op.target, op.changes = "", nil
 		file_operation_destroy(op)
 	}
+}
+
+file_history_to_trash :: proc(op: ^File_Operation) -> bool {
+	return(
+		op.kind in File_Action_Set{.Copy, .Compress, .Extract, .New_Folder, .Restore} &&
+			op.history == .Undo ||
+		op.kind == .Trash && op.history == .Redo \
+	)
 }
 
 trash_records_destroy :: proc(records: map[string]File_Change) {

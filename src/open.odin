@@ -10,8 +10,7 @@ import sdl "vendor:sdl3"
 
 file_open :: proc(b: ^Browser, path: string) {
 	browser_message(b, "")
-	cpath := strings.clone_to_cstring(path)
-	defer delete(cpath)
+	cpath := strings.clone_to_cstring(path, context.temp_allocator)
 	info: linux.Stat
 	err := linux.stat(cpath, &info)
 	if err != .NONE {
@@ -72,6 +71,62 @@ file_open_poll :: proc(b: ^Browser) -> (changed: bool) {
 		unordered_remove(&b.opens, i)
 	}
 	return
+}
+
+terminal_find :: proc() -> string {
+	candidates := [?]string {
+		os.get_env("TERMINAL", context.temp_allocator),
+		"xdg-terminal-exec",
+		"ghostty",
+		"kitty",
+		"alacritty",
+		"foot",
+		"wezterm",
+		"gnome-terminal",
+		"konsole",
+		"xfce4-terminal",
+		"xterm",
+	}
+	path_env := os.get_env("PATH", context.temp_allocator)
+	for candidate in candidates {
+		if candidate == "" {continue}
+		if strings.contains_rune(candidate, '/') {
+			if os.exists(candidate) {return candidate}
+			continue
+		}
+		dirs := path_env
+		for dir in strings.split_iterator(&dirs, ":") {
+			if dir == "" {continue}
+			full := fmt.tprintf("%s/%s", dir, candidate)
+			if linux.access(strings.clone_to_cstring(full, context.temp_allocator), {.IXOTH}) ==
+			   .NONE {
+				return candidate
+			}
+		}
+	}
+	return ""
+}
+
+open_terminal :: proc(b: ^Browser, dir: string) {
+	browser_message(b, "")
+	term := terminal_find()
+	if term == "" {browser_message(b, "no terminal emulator found"); return}
+	args := [?]cstring{strings.clone_to_cstring(term, context.temp_allocator), nil}
+	props := sdl.CreateProperties()
+	defer sdl.DestroyProperties(props)
+	_ = sdl.SetPointerProperty(props, sdl.PROP_PROCESS_CREATE_ARGS_POINTER, raw_data(args[:]))
+	_ = sdl.SetStringProperty(
+		props,
+		sdl.PROP_PROCESS_CREATE_WORKING_DIRECTORY_STRING,
+		strings.clone_to_cstring(dir, context.temp_allocator),
+	)
+	_ = sdl.SetBooleanProperty(props, sdl.PROP_PROCESS_CREATE_BACKGROUND_BOOLEAN, true)
+	process := sdl.CreateProcessWithProperties(props)
+	if process == nil {
+		browser_message(b, fmt.tprintf("cannot open terminal: %s", string(sdl.GetError())))
+		return
+	}
+	sdl.DestroyProcess(process)
 }
 
 file_open_destroy :: proc(b: ^Browser) {

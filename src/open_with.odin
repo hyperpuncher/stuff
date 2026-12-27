@@ -130,8 +130,7 @@ chooser_wait :: proc(op: ^File_Operation, bus: ^Bus, fd: linux.Fd, writable: boo
 }
 
 open_with_run :: proc(op: ^File_Operation) -> string {
-	path := strings.clone_to_cstring(op.sources[0])
-	defer delete(path)
+	path := strings.clone_to_cstring(op.sources[0], context.temp_allocator)
 	original, err := linux.open(path, {.PATH, .CLOEXEC})
 	if err != .NONE {return strings.clone(os.error_string(err))}
 	defer linux.close(original)

@@ -6,6 +6,7 @@ import "core:os"
 import "core:strings"
 import "core:sync"
 import "core:thread"
+import sdl "vendor:sdl3"
 
 File_Operation :: struct {
 	kind:                            File_Action,
@@ -53,14 +54,21 @@ file_operation_destroy :: proc(op: ^File_Operation) {
 file_operation_start :: proc(b: ^Browser, trash: bool) {
 	if b.path == TRASH_PATH || trash && len(b.transfers) > 0 {return}
 	if b.storage == nil {browser_message(b, "file operations are unavailable"); return}
-	paths := trash ? selection_paths(b) : file_clipboard_read(b)
+	paths: [dynamic]string
+	cut := false
+	if trash {paths = selection_paths(b)} else {paths, cut = file_clipboard_read(b)}
 	if len(paths) == 0 {file_paths_destroy(paths); return}
 	op := new(File_Operation)
-	op.kind = trash ? .Trash : .Copy
+	op.kind = trash ? .Trash : (cut ? .Move : .Copy)
 	op.sources = paths
 	op.target = strings.clone(b.path)
 	if trash {op.trash_home = trash_home_path()}
-	if !file_operation_launch(b, op) {file_operation_destroy(op)}
+	if !file_operation_launch(b, op) {
+		file_operation_destroy(op)
+	} else if !trash && cut {
+		_ = sdl.ClearClipboardData()
+		browser_cut_clear(b)
+	}
 }
 
 file_operation_parallel :: proc(op: ^File_Operation) -> bool {
@@ -164,9 +172,14 @@ file_operation_apply :: proc(b: ^Browser, op: ^File_Operation) -> bool {
 			parent, _ := os.split_path(change.path)
 			if strings.trim_suffix(parent, "/") ==
 			   strings.trim_suffix(b.path, "/") {refresh = true}
+			if change.alternate != "" {
+				alt_parent, _ := os.split_path(change.alternate)
+				if strings.trim_suffix(alt_parent, "/") ==
+				   strings.trim_suffix(b.path, "/") {refresh = true}
+			}
 		}
 	}
-	file_history_apply(b, op)
+	if op.kind != .Delete {file_history_apply(b, op)}
 	// Reject snapshots read before this operation completed.
 	if refresh || b.path == TRASH_PATH {watch_refresh(b.watch)}
 	// Refresh only the affected folder. Completion must not change navigation.
@@ -220,5 +233,55 @@ open_with_start :: proc(b: ^Browser) {
 	op := new(File_Operation)
 	op.kind, op.sources = .Open_With, selection_paths(b)
 	op.target = strings.clone(b.path)
+	if !file_operation_launch(b, op) {file_operation_destroy(op)}
+}
+
+trash_view_apply :: proc(b: ^Browser, op: ^File_Operation) -> bool {
+	if b.pending_trash != op {return false}
+	b.pending_trash = nil
+	if b.path != TRASH_PATH {b.trash_requested = false; return false}
+	location, cursor := browser_location(b), b.selected
+	defer history_entry_destroy(location)
+	os.file_info_slice_delete(b.entries, context.allocator)
+	trash_records_destroy(b.trash_records)
+	b.entries = make([]os.File_Info, len(op.listed))
+	copy(b.entries, op.listed[:])
+	delete(op.listed)
+	op.listed = nil
+	b.trash_records, op.records = op.records, nil
+	browser_filter(b)
+	browser_restore_location(b, location, cursor)
+	if op.error !=
+	   "" {browser_message(b, fmt.tprintf("cannot read some trash locations: %s", op.error))}
+	if b.trash_requested {_ = trash_view_request(b)}
+	return true
+}
+
+file_restore_start :: proc(b: ^Browser) {
+	if b.path != TRASH_PATH || len(b.transfers) > 0 || b.storage == nil {return}
+	paths := selection_paths(b)
+	if len(paths) == 0 {file_paths_destroy(paths); return}
+	op := new(File_Operation)
+	op.kind, op.sources, op.target = .Restore, paths, strings.clone(TRASH_PATH)
+	for path in paths {
+		record := b.trash_records[path]
+		append(
+			&op.restores,
+			File_Change {
+				path = strings.clone(record.path),
+				alternate = strings.clone(record.alternate),
+				trash_info = strings.clone(record.trash_info),
+				device = record.device,
+				inode = record.inode,
+			},
+		)
+	}
+	if !file_operation_launch(b, op) {file_operation_destroy(op)}
+}
+
+trash_empty_start :: proc(b: ^Browser) {
+	if len(b.transfers) > 0 || b.pending_trash != nil || b.storage == nil {return}
+	op := new(File_Operation)
+	op.kind, op.target, op.trash_home = .Empty_Trash, strings.clone(TRASH_PATH), trash_home_path()
 	if !file_operation_launch(b, op) {file_operation_destroy(op)}
 }

@@ -1,8 +1,8 @@
 package main
 
+import clay "../vendor/clay"
 import "core:os"
 import "core:strings"
-import clay "vendor/clay"
 import sdl "vendor:sdl3"
 
 drag_target :: proc(b: ^Browser, g: Geometry, x, y: f32) -> (path: string, id: u32) {
@@ -19,7 +19,7 @@ drag_target :: proc(b: ^Browser, g: Geometry, x, y: f32) -> (path: string, id: u
 		index := row_at(places_geometry(g), y, b.places.first, len(b.places.entries))
 		if index < 0 {return}
 		place := b.places.entries[index]
-		if place.section || place.path == "" || place.path == TRASH_PATH {return}
+		if place.section || place.path == "" {return}
 		return place.path, clay.ID("place", u32(index)).id
 	}
 	if y < g.list_top || y >= list_bottom(g) || b.path == TRASH_PATH {return}
@@ -102,12 +102,19 @@ file_drag_motion :: proc(b: ^Browser, g: Geometry, x, y: f32) -> bool {
 }
 
 file_drop_start :: proc(b: ^Browser, paths: [dynamic]string, target: string) {
-	if b.storage == nil || target == "" || target == TRASH_PATH {
+	if b.storage == nil || target == "" {
 		file_paths_destroy(paths)
-		browser_message(b, "cannot copy dropped files here")
+		browser_message(b, "cannot drop files here")
 		return
 	}
 	op := new(File_Operation)
-	op.kind, op.sources, op.target = .Copy, paths, strings.clone(target)
+	if target == TRASH_PATH {
+		op.kind = .Trash
+		op.sources, op.target = paths, strings.clone(b.path)
+		op.trash_home = trash_home_path()
+	} else {
+		op.kind = file_drop_action(paths[:], target)
+		op.sources, op.target = paths, strings.clone(target)
+	}
 	if !file_operation_launch(b, op) {file_operation_destroy(op)}
 }

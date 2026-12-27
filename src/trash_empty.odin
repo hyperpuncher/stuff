@@ -38,9 +38,7 @@ trash_empty_root :: proc(
 	} else if info_err != linux.Errno.ENOENT && info_err != .Not_Exist {
 		return info_err
 	}
-	name := strings.clone_to_cstring("directorysizes")
-	defer delete(name)
-	_ = linux.unlinkat(trash, name, {})
+	_ = linux.unlinkat(trash, "directorysizes", {})
 	return nil
 }
 

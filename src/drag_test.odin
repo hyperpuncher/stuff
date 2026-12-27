@@ -184,7 +184,7 @@ sdl_drop_batches_own_paths_and_keep_the_drop_destination :: proc(t: ^testing.T) 
 	testing.expect(t, file_drop_input(&b, &event, g))
 	file_history_test_wait(t, &b)
 	testing.expect(t, os.exists(fmt.tprintf("%s/source", dest)))
-	testing.expect(t, os.exists(source))
+	testing.expect(t, !os.exists(source))
 	testing.expect_value(t, len(b.undo_files), 1)
 	testing.expect_value(t, b.status_error, "")
 	// A bad item rejects the complete batch instead of copying only its peers.

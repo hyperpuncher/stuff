@@ -96,9 +96,9 @@ empty_trash_menu_follows_the_trash_place :: proc(t: ^testing.T) {
 	b: Browser
 	defer browser_destroy(&b)
 	b.path = strings.clone(TRASH_PATH)
-	testing.expect(t, menu_visible(&b, .Empty_Trash))
-	testing.expect(t, !menu_enabled(&b, .Empty_Trash))
+	testing.expect(t, !menu_visible(&b, .Empty_Trash))
 	append(&b.visible, 0)
+	testing.expect(t, menu_visible(&b, .Empty_Trash))
 	testing.expect(t, menu_enabled(&b, .Empty_Trash))
 	delete(b.path)
 	b.path = strings.clone("/tmp")
