@@ -1,8 +1,8 @@
 package main
 
+import clay "../vendor/clay"
 import "core:math"
 import "core:strings"
-import clay "vendor/clay"
 import sdl "vendor:sdl3"
 
 Selection_Drag :: struct {

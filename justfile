@@ -8,7 +8,7 @@ default:
 
 [arg('profile', pattern='dev|release')]
 build profile="dev": _dirs
-	odin build . -out:build/stuff {{ if profile == "dev" { "-debug" } else { '-o:speed -source-code-locations:filename -no-rpath -extra-linker-flags:"-s"' } }}
+	odin build src -out:build/stuff {{ if profile == "dev" { "-debug" } else { '-o:speed -source-code-locations:filename -no-rpath -extra-linker-flags:"-s"' } }}
 
 # build the release archive for the native architecture.
 bundle: (build "release")
@@ -23,29 +23,29 @@ check-packaging:
 	desktop-file-validate assets/stuff.desktop
 
 check:
-	odin check . {{vet_flags}} -vet-packages:main
-	odin check . -target:wasi_wasm32 {{vet_flags}} -vet-packages:main
+	odin check src {{vet_flags}} -vet-packages:main
+	odin check src -target:wasi_wasm32 {{vet_flags}} -vet-packages:main
 
 check-arm:
-	odin check . {{vet_flags}} -vet-packages:main -target:linux_arm64
+	odin check src {{vet_flags}} -vet-packages:main -target:linux_arm64
 
 test: _dirs
-	SDL_VIDEODRIVER=dummy SDL_RENDER_DRIVER=software odin test . -out:build/stuff-tests -define:ODIN_TEST_THREADS=1 -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true
+	SDL_VIDEODRIVER=dummy SDL_RENDER_DRIVER=software odin test src -out:build/stuff-tests -define:ODIN_TEST_THREADS=1 -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true
 
 # time directory size scans over an isolated 16,384-file fixture.
 bench-sizes: _dirs
-	SDL_VIDEODRIVER=dummy SDL_RENDER_DRIVER=software odin test . -o:speed -out:build/stuff-size-bench -define:ODIN_TEST_THREADS=1 -define:SIZE_BENCH=true -define:ODIN_TEST_NAMES=main.directory_size_benchmark
+	SDL_VIDEODRIVER=dummy SDL_RENDER_DRIVER=software odin test src -o:speed -out:build/stuff-size-bench -define:ODIN_TEST_THREADS=1 -define:SIZE_BENCH=true -define:ODIN_TEST_NAMES=main.directory_size_benchmark
 
 # time folder loads and frames over a 20,000-entry fixture.
 bench-ui: _dirs
-	SDL_VIDEODRIVER=offscreen SDL_RENDER_DRIVER=opengl odin test . -o:speed -out:build/stuff-ui-bench -define:ODIN_TEST_THREADS=1 -define:UI_BENCH=true -define:ODIN_TEST_NAMES=main.ui_benchmark
+	SDL_VIDEODRIVER=offscreen SDL_RENDER_DRIVER=opengl odin test src -o:speed -out:build/stuff-ui-bench -define:ODIN_TEST_THREADS=1 -define:UI_BENCH=true -define:ODIN_TEST_NAMES=main.ui_benchmark
 
 # exercise real drag negotiation in a private headless Wayland compositor (labwc).
 test-drag: _dirs
-	odin test . -out:build/stuff-drag-tests -define:ODIN_TEST_THREADS=1 -define:NATIVE_WAYLAND_TESTS=true -define:ODIN_TEST_NAMES=main.native_wayland_file_drag
+	odin test src -out:build/stuff-drag-tests -define:ODIN_TEST_THREADS=1 -define:NATIVE_WAYLAND_TESTS=true -define:ODIN_TEST_NAMES=main.native_wayland_file_drag
 
 fmt:
-	odinfmt . -w
+	odinfmt src -w
 	shfmt -w scripts packaging
 
 dev folder=".": build
@@ -64,7 +64,7 @@ smoke-wayland: build
 # build the browser demo into build/web: the same UI over fake files.
 web:
 	mkdir -p build/web
-	odin build . -target:wasi_wasm32 -o:speed -out:build/web/stuff.wasm -define:SDL3_WASM_LIB=sdl3 -define:SDL3_TTF_WASM_LIB=sdl3
+	odin build src -target:wasi_wasm32 -o:speed -out:build/web/stuff.wasm -define:SDL3_WASM_LIB=sdl3 -define:SDL3_TTF_WASM_LIB=sdl3
 	cp -r web/index.html web/stuff.js web/demo build/web/
 
 # serve the browser demo on http://localhost:8099.

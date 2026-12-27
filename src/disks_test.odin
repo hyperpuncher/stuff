@@ -1,13 +1,13 @@
 #+build linux
 package main
 
+import clay "../vendor/clay"
 import "core:fmt"
 import "core:os"
 import "core:strings"
 import linux "core:sys/linux"
 import "core:testing"
 import "core:time"
-import clay "vendor/clay"
 import sdl "vendor:sdl3"
 
 @(test)

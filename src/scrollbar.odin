@@ -1,7 +1,7 @@
 package main
 
+import clay "../vendor/clay"
 import "core:math"
-import clay "vendor/clay"
 import sdl "vendor:sdl3"
 
 Auto_Scroll :: struct {

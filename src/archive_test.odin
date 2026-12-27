@@ -315,7 +315,7 @@ archive_password_attempts_keep_the_original_destination :: proc(t: ^testing.T) {
 	) {archive_test_contents(t, fmt.tprintf("%s/secret.txt", op.changes[0].path), "private content")}
 	seven_path := fmt.aprintf("%s/locked.7z", root)
 	defer delete(seven_path)
-	testing.expect(t, os.write_entire_file(seven_path, #load("testdata/encrypted.7z")) == nil)
+	testing.expect(t, os.write_entire_file(seven_path, #load("../testdata/encrypted.7z")) == nil)
 	seven := archive_test_job(.Extract, seven_path, root, "", password = "correct")
 	defer file_operation_destroy(seven)
 	file_operation_run(seven)

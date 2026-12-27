@@ -1,8 +1,8 @@
 package main
 
+import clay "../vendor/clay"
 import "core:os"
 import "core:strings"
-import clay "vendor/clay"
 import sdl "vendor:sdl3"
 
 view_destroy :: proc(view: ^Folder_View) {

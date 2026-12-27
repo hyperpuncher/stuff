@@ -1,8 +1,8 @@
 package main
 
+import clay "../vendor/clay"
 import "core:os"
 import "core:strings"
-import clay "vendor/clay"
 
 place_destroy :: proc(place: Place) {
 	delete(place.path)

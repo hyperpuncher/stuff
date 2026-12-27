@@ -1,13 +1,13 @@
 #+build linux
 package main
 
+import clay "../vendor/clay"
 import "core:container/lru"
 import "core:fmt"
 import "core:os"
 import "core:strings"
 import "core:testing"
 import "core:unicode/utf8"
-import clay "vendor/clay"
 import sdl "vendor:sdl3"
 import ttf "vendor:sdl3/ttf"
 

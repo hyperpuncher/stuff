@@ -2,9 +2,9 @@
 package main
 
 
+import clay "../vendor/clay"
 import "core:os"
 import "core:testing"
-import clay "vendor/clay"
 import sdl "vendor:sdl3"
 
 @(test)

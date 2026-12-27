@@ -1,10 +1,10 @@
 #+build linux
 package main
 
+import clay "../vendor/clay"
 import "core:fmt"
 import "core:os"
 import "core:testing"
-import clay "vendor/clay"
 import sdl "vendor:sdl3"
 
 verify_autoscroll_icons :: proc(t: ^testing.T, p: ^Painter) {
