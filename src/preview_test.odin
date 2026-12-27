@@ -5,7 +5,6 @@ import "core:fmt"
 import "core:os"
 import "core:strings"
 import "core:sync"
-import "core:sys/posix"
 import "core:testing"
 import "core:time"
 import sdl "vendor:sdl3"
@@ -121,37 +120,6 @@ previews_prioritize_visible_items_and_preload_two_rows_in_both_directions :: pro
 			b.entries[b.first + visible_count].fullpath,
 		)
 	}
-}
-
-@(test)
-preview_input_stays_within_the_checked_file_size :: proc(t: ^testing.T) {
-	data := "original plus later bytes"
-	file := posix.fmemopen(raw_data(data), uint(len(data)), "rb")
-	if !testing.expect(t, file != nil) {return}
-	defer posix.fclose(file)
-	input := Preview_Input {
-		file = file,
-		size = 8,
-	}
-	buffer: [32]u8
-	testing.expect_value(t, preview_input_read(&input, raw_data(buffer[:]), 32), 8)
-	testing.expect_value(t, string(buffer[:8]), "original")
-	testing.expect_value(t, preview_input_eof(&input), 1)
-	testing.expect_value(t, preview_input_read(&input, raw_data(buffer[:]), 32), 0)
-	preview_input_skip(&input, -8)
-	testing.expect_value(t, preview_input_read(&input, raw_data(buffer[:]), 3), 3)
-	testing.expect_value(t, string(buffer[:3]), "ori")
-	preview_input_skip(&input, 6)
-	testing.expect(t, input.failed)
-	testing.expect_value(t, preview_input_read(&input, raw_data(buffer[:]), 32), 0)
-
-	short := Preview_Input {
-		file = file,
-		size = i64(len(data)) + 1,
-	}
-	posix.rewind(file)
-	_ = preview_input_read(&short, raw_data(buffer[:]), 32)
-	testing.expect(t, short.failed, "reject a file truncated after its size was checked")
 }
 
 @(test)

@@ -9,12 +9,10 @@ import "core:os"
 import "core:strings"
 import "core:sync"
 import linux "core:sys/linux"
-import "core:sys/posix"
 import "core:thread"
 import "core:time"
 import sdl "vendor:sdl3"
 import image "vendor:sdl3/image"
-import stb "vendor:stb/image"
 
 // Holds about 128 live 256 pixel textures before eviction.
 PREVIEW_CACHE_BYTES :: 32 * 1024 * 1024
@@ -44,7 +42,7 @@ Preview_Service :: struct {
 	mutex:         sync.Mutex,
 	changed:       sync.Cond,
 	workers:       [4]^thread.Thread,
-	active_pixels: i64, // Bound full-size decodes across workers.
+	active_pixels: i64,
 	allocator:     mem.Allocator,
 	event:         sdl.EventType,
 	stop:          bool,
@@ -57,111 +55,80 @@ Preview_Service :: struct {
 	disk_prefix:   string,
 }
 
-// Buffered reads avoid keeping a second complete copy of the compressed file.
-// The callbacks cannot read or seek past the size checked on the open file.
-Preview_Input :: struct {
-	file:         ^posix.FILE,
-	size, offset: i64,
-	failed:       bool,
-}
-
-preview_input_read :: proc "c" (user: rawptr, data: [^]u8, size: c.int) -> c.int {
-	input := cast(^Preview_Input)user
-	if input.failed || size <= 0 {return 0}
-	want := min(i64(size), input.size - input.offset)
-	n := posix.fread(data, 1, c.size_t(want), input.file)
-	input.offset += i64(n)
-	if i64(n) != want {input.failed = true}
-	return c.int(n)
-}
-
-preview_input_skip :: proc "c" (user: rawptr, amount: c.int) {
-	input := cast(^Preview_Input)user
-	if input.failed {return}
-	offset := input.offset + i64(amount)
-	if offset < 0 || offset > input.size || posix.fseek(input.file, c.long(offset), .SET) != 0 {
-		input.failed = true
-		return
+preview_read_exact :: proc(fd: linux.Fd, size: i64) -> ([]u8, bool) {
+	data := make([]u8, int(size))
+	for offset := 0; offset < len(data); {
+		n, read_err := linux.read(fd, data[offset:])
+		if read_err == .EINTR {continue}
+		if read_err != .NONE || n <= 0 {delete(data); return nil, false}
+		offset += n
 	}
-	input.offset = offset
-}
-
-preview_input_eof :: proc "c" (user: rawptr) -> c.int {
-	input := cast(^Preview_Input)user
-	return input.failed || input.offset >= input.size ? 1 : 0
+	return data, true
 }
 
 preview_decode :: proc(request: Preview_Request, service: ^Preview_Service = nil) -> ^sdl.Surface {
-	path := strings.clone_to_cstring(request.path)
-	defer delete(path)
+	path := strings.clone_to_cstring(request.path, context.temp_allocator)
 	fd, err := linux.open(path, {.CLOEXEC, .NONBLOCK, .NOFOLLOW})
 	if err != .NONE {return nil}
-	file := posix.fdopen(posix.FD(fd), "rb")
-	if file == nil {linux.close(fd); return nil}
-	defer posix.fclose(file)
+	defer linux.close(fd)
 	stat: linux.Stat
 	if linux.fstat(fd, &stat) != .NONE ||
 	   !linux.S_ISREG(stat.mode) ||
 	   stat.size <= 0 ||
 	   stat.size > PREVIEW_FILE_LIMIT {return nil}
-	if strings.equal_fold(os.ext(request.path), ".svg") {
-		return preview_svg_decode(request, file, i64(stat.size))
-	}
-	input := Preview_Input {
-		file = file,
-		size = i64(stat.size),
-	}
-	callbacks := stb.Io_Callbacks{preview_input_read, preview_input_skip, preview_input_eof}
-	width, height, channels: c.int
-	if stb.info_from_callbacks(&callbacks, &input, &width, &height, &channels) == 0 ||
-	   input.failed ||
-	   width <= 0 ||
-	   height <= 0 ||
-	   i64(width) * i64(height) > PREVIEW_PIXEL_LIMIT {return nil}
-	count := i64(width) * i64(height)
-	if service != nil {
-		sync.mutex_lock(&service.mutex)
-		for !service.stop && service.active_pixels + count > PREVIEW_PIXEL_LIMIT {
-			sync.cond_wait(&service.changed, &service.mutex)
-		}
-		if service.stop {sync.mutex_unlock(&service.mutex); return nil}
-		service.active_pixels += count
-		sync.mutex_unlock(&service.mutex)
-	}
-	// Function scope: release only after decoding, resizing, and freeing pixels.
-	defer if service != nil {
-		sync.mutex_lock(&service.mutex)
-		service.active_pixels -= count
-		sync.cond_broadcast(&service.changed)
-		sync.mutex_unlock(&service.mutex)
-	}
-	if posix.fseek(file, 0, .SET) != 0 {return nil}
-	input.offset = 0
-	pixels := stb.load_from_callbacks(&callbacks, &input, &width, &height, &channels, 4)
-	if pixels == nil {return nil}
-	defer stb.image_free(pixels)
-	if input.failed {return nil}
-	return preview_scale(pixels, width, height, width * 4, request.edge)
-}
-
-// SVGs are vector data: SDL_image rasterizes straight into the requested box
-// with the aspect ratio preserved, so no decode amplification is possible and
-// the disk cache stores the standard 256 pixel bucket like any bitmap.
-preview_svg_decode :: proc(
-	request: Preview_Request,
-	file: ^posix.FILE,
-	size: i64,
-) -> ^sdl.Surface {
-	data := make([]u8, int(size))
+	data, ok := preview_read_exact(fd, i64(stat.size))
+	if !ok {return nil}
 	defer delete(data)
-	// One buffered read; the open already vetted a regular file of this size.
-	if i64(posix.fread(raw_data(data), 1, c.size_t(len(data)), file)) !=
-	   i64(len(data)) {return nil}
 	io := sdl.IOFromConstMem(raw_data(data), uint(len(data)))
 	if io == nil {return nil}
 	defer sdl.CloseIO(io)
-	edge := max(1, request.edge)
-	return image.LoadSizedSVG_IO(io, c.int(edge), c.int(edge))
+	if strings.equal_fold(os.ext(request.path), ".svg") {
+		edge := max(1, request.edge)
+		return image.LoadSizedSVG_IO(io, c.int(edge), c.int(edge))
+	}
+	if service != nil {
+		sync.mutex_lock(&service.mutex)
+		for !service.stop && service.active_pixels >= PREVIEW_PIXEL_LIMIT {
+			sync.cond_wait(&service.changed, &service.mutex)
+		}
+		if service.stop {sync.mutex_unlock(&service.mutex); return nil}
+		sync.mutex_unlock(&service.mutex)
+	}
+	decoded := image.Load_IO(io, false)
+	if decoded == nil {return nil}
+	defer sdl.DestroySurface(decoded)
+	if decoded.w <= 0 ||
+	   decoded.h <= 0 ||
+	   i64(decoded.w) * i64(decoded.h) > PREVIEW_PIXEL_LIMIT {return nil}
+	rgba := decoded
+	converted := false
+	if decoded.format != .RGBA32 {
+		rgba = sdl.ConvertSurface(decoded, .RGBA32)
+		if rgba == nil {return nil}
+		converted = true
+	}
+	defer if converted {sdl.DestroySurface(rgba)}
+	return preview_scale(cast([^]u8)rgba.pixels, rgba.w, rgba.h, rgba.pitch, request.edge)
+}
+
+SRGB_TO_LINEAR: [256]f32
+LINEAR_TO_SRGB: [4096]u8
+
+@(init)
+preview_init_srgb_luts :: proc "contextless" () {
+	for i in 0 ..< 256 {
+		c := f32(i) / 255.0
+		SRGB_TO_LINEAR[i] = c <= 0.04045 ? c / 12.92 : math.pow((c + 0.055) / 1.055, 2.4)
+	}
+	for i in 0 ..< len(LINEAR_TO_SRGB) {
+		c := f32(i) / f32(len(LINEAR_TO_SRGB) - 1)
+		s := c <= 0.0031308 ? c * 12.92 : 1.055 * math.pow(c, 1.0 / 2.4) - 0.055
+		LINEAR_TO_SRGB[i] = u8(math.round(clamp(s, 0, 1) * 255.0))
+	}
+}
+
+linear_to_srgb :: #force_inline proc(c: f32) -> u8 {
+	return LINEAR_TO_SRGB[int(math.round(clamp(c, 0, 1) * f32(len(LINEAR_TO_SRGB) - 1)))]
 }
 
 preview_scale :: proc(pixels: [^]u8, width, height, pitch: c.int, edge: int) -> ^sdl.Surface {
@@ -172,31 +139,52 @@ preview_scale :: proc(pixels: [^]u8, width, height, pitch: c.int, edge: int) -> 
 		.RGBA32,
 	)
 	if output == nil {return nil}
+	target := cast([^]u8)output.pixels
 	if output.w == width && output.h == height {
-		target := cast([^]u8)output.pixels
 		row_bytes := int(width) * 4
 		for y in 0 ..< int(height) {copy(target[y * int(output.pitch):][:row_bytes], pixels[y * int(pitch):][:row_bytes])}
 		return output
 	}
-	// A reduction filter covers the full source footprint, not just nearby pixels.
-	// Resample sRGB colors with straight-alpha weighting to avoid dark fringes.
-	if stb.resize(
-		   pixels,
-		   width,
-		   height,
-		   i64(pitch),
-		   output.pixels,
-		   output.w,
-		   output.h,
-		   i64(output.pitch),
-		   .RGBA,
-		   .UINT8_SRGB,
-		   .CLAMP,
-		   .MITCHELL,
-	   ) ==
-	   nil {
-		sdl.DestroySurface(output)
-		return nil
+	sx_scale := f32(width) / f32(output.w)
+	sy_scale := f32(height) / f32(output.h)
+	// Area-average in linear light with alpha weighting to prevent aliasing and dark fringes.
+	for oy in 0 ..< int(output.h) {
+		y0 := f32(oy) * sy_scale
+		y1 := f32(oy + 1) * sy_scale
+		iy0, iy1 := int(math.floor(y0)), min(int(height), int(math.ceil(y1)))
+		dst_row := target[oy * int(output.pitch):]
+		for ox in 0 ..< int(output.w) {
+			x0 := f32(ox) * sx_scale
+			x1 := f32(ox + 1) * sx_scale
+			ix0, ix1 := int(math.floor(x0)), min(int(width), int(math.ceil(x1)))
+			sum_w, sum_a, sum_r, sum_g, sum_b: f32
+			for sy in iy0 ..< iy1 {
+				wy := min(y1, f32(sy + 1)) - max(y0, f32(sy))
+				src_row := pixels[sy * int(pitch):]
+				for sx in ix0 ..< ix1 {
+					wx := min(x1, f32(sx + 1)) - max(x0, f32(sx))
+					w := wx * wy
+					px := sx * 4
+					a := f32(src_row[px + 3]) * (1.0 / 255.0)
+					aw := a * w
+					sum_w += w
+					sum_a += aw
+					sum_r += SRGB_TO_LINEAR[src_row[px + 0]] * aw
+					sum_g += SRGB_TO_LINEAR[src_row[px + 1]] * aw
+					sum_b += SRGB_TO_LINEAR[src_row[px + 2]] * aw
+				}
+			}
+			dp := ox * 4
+			if sum_a > 0 {
+				inv_a := 1.0 / sum_a
+				dst_row[dp + 0] = linear_to_srgb(sum_r * inv_a)
+				dst_row[dp + 1] = linear_to_srgb(sum_g * inv_a)
+				dst_row[dp + 2] = linear_to_srgb(sum_b * inv_a)
+				dst_row[dp + 3] = u8(math.round(clamp(sum_a / sum_w, 0, 1) * 255.0))
+			} else {
+				dst_row[dp + 0], dst_row[dp + 1], dst_row[dp + 2], dst_row[dp + 3] = 0, 0, 0, 0
+			}
+		}
 	}
 	return output
 }

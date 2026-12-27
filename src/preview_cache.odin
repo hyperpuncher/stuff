@@ -1,7 +1,6 @@
 #+build linux
 package main
 
-import "core:c"
 import "core:crypto/legacy/md5"
 import "core:encoding/endian"
 import "core:encoding/hex"
@@ -12,7 +11,6 @@ import "core:os"
 import "core:strings"
 import linux "core:sys/linux"
 import sdl "vendor:sdl3"
-import stb "vendor:stb/image"
 
 PREVIEW_DISK_BUCKET :: "large"
 PREVIEW_DISK_LIMIT :: 2 * 1024 * 1024
@@ -127,13 +125,20 @@ preview_cache_read :: proc(path, uri: string, stat: linux.Stat, limit: int) -> ^
 		offset += n
 	}
 	if !preview_cache_valid(data, uri, stat, limit) {return nil}
-	w, h, channels: c.int
-	pixels := stb.load_from_memory(raw_data(data), c.int(len(data)), &w, &h, &channels, 4)
-	if pixels == nil {return nil}
-	defer stb.image_free(pixels)
-	if w <= 0 || h <= 0 || w > c.int(limit) || h > c.int(limit) {return nil}
-	// Return the stored size. The caller downscales to the displayed edge.
-	return preview_scale(pixels, w, h, w * 4, int(max(w, h)))
+	io := sdl.IOFromConstMem(raw_data(data), uint(len(data)))
+	if io == nil {return nil}
+	surface := sdl.LoadPNG_IO(io, true)
+	if surface == nil {return nil}
+	if surface.w <= 0 || surface.h <= 0 || surface.w > i32(limit) || surface.h > i32(limit) {
+		sdl.DestroySurface(surface)
+		return nil
+	}
+	if surface.format != .RGBA32 {
+		converted := sdl.ConvertSurface(surface, .RGBA32)
+		sdl.DestroySurface(surface)
+		return converted
+	}
+	return surface
 }
 
 preview_cache_text :: proc(out: ^[dynamic]u8, key, value: string) {
