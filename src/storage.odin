@@ -143,21 +143,29 @@ storage_destroy :: proc(s: ^Storage) {
 	free(s)
 }
 
+Sock_Addr_Nl :: struct {
+	family, pad: u16,
+	pid, groups: u32,
+}
+
+storage_uevent_open :: proc() -> linux.Fd {
+	NETLINK_KOBJECT_UEVENT :: linux.Protocol(15)
+	fd, err := linux.socket(.NETLINK, .DGRAM, {.CLOEXEC, .NONBLOCK}, NETLINK_KOBJECT_UEVENT)
+	if err != .NONE {return -1}
+	addr := Sock_Addr_Nl {
+		family = u16(linux.Address_Family.NETLINK),
+		groups = 2,
+	}
+	if linux.Errno(-linux.syscall(linux.SYS_bind, uintptr(fd), uintptr(&addr), size_of(addr))) !=
+	   .NONE {linux.close(fd); return -1}
+	return fd
+}
+
 storage_worker :: proc(data: rawptr) {
 	s := cast(^Storage)data
 	context.allocator = s.allocator
-	udev := udev_new()
-	if udev ==
-	   nil {storage_publish(s, {kind = .Disks, error = strings.clone("cannot read disk information")}); return}
-	defer udev_unref(udev)
-	monitor := udev_monitor_new_from_netlink(udev, "udev")
-	monitor_fd := linux.Fd(-1)
-	defer if monitor != nil {udev_monitor_unref(monitor)}
-	if monitor != nil {
-		if udev_monitor_filter_add_match_subsystem_devtype(monitor, "block", nil) >= 0 &&
-		   udev_monitor_enable_receiving(monitor) >=
-			   0 {monitor_fd = linux.Fd(udev_monitor_get_fd(monitor))}
-	}
+	monitor_fd := storage_uevent_open()
+	defer if monitor_fd >= 0 {linux.close(monitor_fd)}
 	mounts_fd, mounts_err := linux.open("/proc/self/mounts", {.CLOEXEC})
 	if mounts_err != .NONE {mounts_fd = -1}
 	defer if mounts_fd >= 0 {linux.close(mounts_fd)}
@@ -186,7 +194,7 @@ storage_worker :: proc(data: rawptr) {
 		if op != nil {assert(call.op == nil); disk_call_start(&call, op)}
 		disks_changed := false
 		if need_disks {
-			next, error := disks_read(udev)
+			next, error := disks_read()
 			if error == "" {
 				disks_destroy(disks)
 				disks = next
@@ -257,7 +265,11 @@ storage_worker :: proc(data: rawptr) {
 		if err != .NONE {fmt.eprintfln("cannot wait for disk changes: %v", err); return}
 		if .IN in fds[0].revents {wake_drain(s.wake)}
 		if .IN in fds[1].revents || .ERR in fds[1].revents {
-			for {device := udev_monitor_receive_device(monitor); if device == nil {break}; udev_device_unref(device)}
+			drain: [4096]u8
+			for {
+				n, recv_err := linux.recv(monitor_fd, drain[:], {})
+				if recv_err != .NONE || n <= 0 {break}
+			}
 			need_disks, need_space = true, true
 		}
 		if .PRI in fds[2].revents {
@@ -336,4 +348,46 @@ storage_poll :: proc(b: ^Browser) -> (changed: bool) {
 		storage_result_destroy(result)
 	}
 	return
+}
+
+// One nonblocking eventfd wakes a worker's ppoll. Writes add up, one read clears.
+wake_open :: proc() -> (linux.Fd, bool) {
+	fd, err := linux.eventfd(0, {.CLOEXEC, .NONBLOCK})
+	return fd, err == .NONE
+}
+
+// Wake a worker without losing a signal to EINTR.
+wake_fd :: proc(fd: linux.Fd) {
+	value := u64(1)
+	for {
+		_, err := linux.write(fd, (cast([^]u8)&value)[:8])
+		if err != .EINTR {break}
+	}
+}
+
+// Clear the counter after a wake, before waiting again.
+wake_drain :: proc(fd: linux.Fd) {
+	value: [8]u8
+	_, _ = linux.read(fd, value[:])
+}
+
+// A ppoll wait built from a millisecond deadline; zero returns immediately.
+poll_timeout :: proc(ms: u64) -> linux.Time_Spec {
+	return {time_sec = uint(ms / 1000), time_nsec = uint(ms % 1000) * 1_000_000}
+}
+
+// A registered SDL event for one service, or false when SDL has none left.
+ui_event :: proc() -> (sdl.EventType, bool) {
+	event := sdl.RegisterEvents(1)
+	return sdl.EventType(event), event != 0
+}
+
+// Wake the UI through SDL. Services use one registered event each.
+notify_ui :: proc(event: sdl.EventType, description: string) {
+	e := sdl.Event {
+		type = event,
+	}
+	if !sdl.PushEvent(&e) {
+		fmt.eprintfln("cannot deliver %s: %s", description, string(sdl.GetError()))
+	}
 }

@@ -1,6 +1,7 @@
 #+build linux
 package main
 
+import "core:fmt"
 import "core:os"
 import "core:slice"
 import "core:strconv"
@@ -112,33 +113,64 @@ disks_destroy :: proc(disks: [dynamic]Disk) {
 	delete(disks)
 }
 
-disks_read :: proc(udev: ^Udev) -> (disks: [dynamic]Disk, err: string) {
+disks_read :: proc() -> (disks: [dynamic]Disk, err: string) {
 	mounts, mount_err := mounts_read()
 	if mount_err != nil {return nil, "cannot read mounted filesystems"}
 	defer mounts_destroy(mounts)
-	e := udev_enumerate_new(udev)
-	if e == nil {return nil, "cannot list disks"}
-	defer udev_enumerate_unref(e)
-	if udev_enumerate_add_match_subsystem(e, "block") < 0 ||
-	   udev_enumerate_add_match_property(e, "ID_FS_USAGE", "filesystem") < 0 ||
-	   udev_enumerate_scan_devices(e) < 0 {return nil, "cannot list disks"}
+	entries, dir_err := os.read_all_directory_by_path("/sys/class/block", context.temp_allocator)
+	if dir_err != nil {return nil, "cannot list disks"}
 	append(&disks, Disk{label = strings.clone("filesystem"), path = strings.clone("/")})
-	for item := udev_enumerate_get_list_entry(e);
-	    item != nil;
-	    item = udev_list_entry_get_next(item) {
-		device := udev_device_new_from_syspath(udev, udev_list_entry_get_name(item))
-		if device == nil {continue}
-		defer udev_device_unref(device)
-		if string(udev_device_get_property_value(device, "UDISKS_IGNORE")) == "1" {continue}
-		name := string(udev_device_get_devnode(device))
-		if name == "" {continue}
-		path := mount_path(mounts[:], linux.Dev(udev_device_get_devnum(device)))
-		if path == "/" {continue} 	// The existing filesystem place covers this volume.
-		label := string(udev_device_get_property_value(device, "ID_FS_LABEL_ENC"))
-		owned_label := escaped_decode(label, true)
-		if owned_label == "" {
-			replace_owned(&owned_label, string(udev_device_get_sysname(device)))
+	for entry in entries {
+		dev_bytes, dev_err := os.read_entire_file(
+			fmt.tprintf("/sys/class/block/%s/dev", entry.name),
+			context.temp_allocator,
+		)
+		if dev_err != nil {continue}
+		dev_str := strings.trim_space(string(dev_bytes))
+		colon := strings.index_byte(dev_str, ':')
+		if colon < 0 {continue}
+		ma, ma_ok := strconv.parse_u64(dev_str[:colon], 10)
+		mi, mi_ok := strconv.parse_u64(dev_str[colon + 1:], 10)
+		if !ma_ok || !mi_ok || ma > u64(max(u32)) || mi > u64(max(u32)) {continue}
+		udev_bytes, udev_err := os.read_entire_file(
+			fmt.tprintf("/run/udev/data/b%s", dev_str),
+			context.temp_allocator,
+		)
+		if udev_err != nil {continue}
+		usage, label, ignore := "", "", ""
+		udev_str := string(udev_bytes)
+		for line in strings.split_lines_iterator(&udev_str) {
+			if !strings.has_prefix(line, "E:") {continue}
+			key, sep, val := strings.partition(line[2:], "=")
+			if sep == "" {continue}
+			switch key {
+			case "ID_FS_USAGE":
+				usage = val
+			case "ID_FS_LABEL_ENC":
+				label = val
+			case "UDISKS_IGNORE":
+				ignore = val
+			}
 		}
+		if usage != "filesystem" || ignore == "1" {continue}
+		devname := entry.name
+		if uev_bytes, uev_err := os.read_entire_file(
+			fmt.tprintf("/sys/class/block/%s/uevent", entry.name),
+			context.temp_allocator,
+		); uev_err == nil {
+			uev_str := string(uev_bytes)
+			for line in strings.split_lines_iterator(&uev_str) {
+				if key, sep, val := strings.partition(line, "="); sep != "" && key == "DEVNAME" {
+					devname = val
+					break
+				}
+			}
+		}
+		name := fmt.tprintf("/dev/%s", devname)
+		path := mount_path(mounts[:], linux.makedev(u32(ma), u32(mi)))
+		if path == "/" {continue} 	// The existing filesystem place covers this volume.
+		owned_label := escaped_decode(label, true)
+		if owned_label == "" {replace_owned(&owned_label, entry.name)}
 		append(
 			&disks,
 			Disk{device = strings.clone(name), label = owned_label, path = strings.clone(path)},

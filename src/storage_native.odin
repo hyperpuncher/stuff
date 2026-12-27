@@ -4,40 +4,7 @@ package main
 import "core:c"
 
 // Public libudev and libdbus APIs used by the native workers.
-foreign import udev_lib "system:udev"
 foreign import dbus_lib "system:dbus-1"
-
-Udev :: struct {}
-Udev_Device :: struct {}
-Udev_List :: struct {}
-Udev_Enumeration :: struct {}
-Udev_Monitor :: struct {}
-
-@(default_calling_convention = "c")
-foreign udev_lib {
-	udev_new :: proc() -> ^Udev ---
-	udev_unref :: proc(u: ^Udev) -> ^Udev ---
-	udev_enumerate_new :: proc(u: ^Udev) -> ^Udev_Enumeration ---
-	udev_enumerate_unref :: proc(e: ^Udev_Enumeration) -> ^Udev_Enumeration ---
-	udev_enumerate_add_match_subsystem :: proc(e: ^Udev_Enumeration, name: cstring) -> c.int ---
-	udev_enumerate_add_match_property :: proc(e: ^Udev_Enumeration, name, value: cstring) -> c.int ---
-	udev_enumerate_scan_devices :: proc(e: ^Udev_Enumeration) -> c.int ---
-	udev_enumerate_get_list_entry :: proc(e: ^Udev_Enumeration) -> ^Udev_List ---
-	udev_list_entry_get_next :: proc(e: ^Udev_List) -> ^Udev_List ---
-	udev_list_entry_get_name :: proc(e: ^Udev_List) -> cstring ---
-	udev_device_new_from_syspath :: proc(u: ^Udev, path: cstring) -> ^Udev_Device ---
-	udev_device_unref :: proc(d: ^Udev_Device) -> ^Udev_Device ---
-	udev_device_get_devnode :: proc(d: ^Udev_Device) -> cstring ---
-	udev_device_get_devnum :: proc(d: ^Udev_Device) -> u64 ---
-	udev_device_get_sysname :: proc(d: ^Udev_Device) -> cstring ---
-	udev_device_get_property_value :: proc(d: ^Udev_Device, key: cstring) -> cstring ---
-	udev_monitor_new_from_netlink :: proc(u: ^Udev, name: cstring) -> ^Udev_Monitor ---
-	udev_monitor_unref :: proc(m: ^Udev_Monitor) -> ^Udev_Monitor ---
-	udev_monitor_filter_add_match_subsystem_devtype :: proc(m: ^Udev_Monitor, subsystem, devtype: cstring) -> c.int ---
-	udev_monitor_enable_receiving :: proc(m: ^Udev_Monitor) -> c.int ---
-	udev_monitor_get_fd :: proc(m: ^Udev_Monitor) -> c.int ---
-	udev_monitor_receive_device :: proc(m: ^Udev_Monitor) -> ^Udev_Device ---
-}
 
 Bus :: struct {}
 Bus_Message :: struct {}
