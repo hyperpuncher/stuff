@@ -34,6 +34,8 @@ file_dialog_box :: proc(g: Geometry, mode: Edit_Mode = .Rename) -> clay.Bounding
 		width = min(320 * g.scale, g.width - 32 * g.scale)
 		height = 3 * g.row + 44 * g.scale
 	}
+	width += 2
+	height += 2
 	return {(g.width - width) / 2, (g.height - height) / 2, width, height}
 }
 
@@ -147,97 +149,110 @@ file_dialog_layout :: proc(b: ^Browser, g: Geometry, p: ^Painter) {
 	{
 		layout = {
 			sizing = {clay.SizingFixed(box.width), clay.SizingFixed(box.height)},
-			padding = clay.PaddingAll(u16(pad)),
-			layoutDirection = .TopToBottom,
+			padding = clay.PaddingAll(1),
 		},
 		floating = {attachTo = .Root, offset = {box.x, box.y}, zIndex = 5},
-		backgroundColor = theme.panel,
-		cornerRadius = clay.CornerRadiusAll(10 * g.scale),
+		backgroundColor = theme.border,
+		cornerRadius = clay.CornerRadiusAll(10 * g.scale + 1),
 	},
 	) {
-		if edit.mode == .Delete_Confirm {
-			detail :=
-				len(edit.sources) == 1 ? fmt.tprintf("%s cannot be recovered.", os.base(edit.sources[0])) : fmt.tprintf("%d items cannot be recovered.", len(edit.sources))
-			if clay.UI()(
-			{
-				layout = {
-					sizing = {clay.SizingGrow(), clay.SizingFixed(g.row)},
-					childAlignment = {x = .Center, y = .Center},
-				},
+		if clay.UI()(
+		{
+			layout = {
+				sizing = {clay.SizingGrow(), clay.SizingGrow()},
+				padding = clay.PaddingAll(u16(pad)),
+				layoutDirection = .TopToBottom,
 			},
-			) {label("permanently delete?", theme.text, g.font_size)}
-			if clay.UI()(
-			{
-				layout = {
-					sizing = {clay.SizingGrow(), clay.SizingFixed(g.row)},
-					childAlignment = {x = .Center, y = .Center},
-				},
-			},
-			) {label(fit_label(p.font, detail, box.width - 2 * pad, middle = true), theme.muted, g.font_size)}
-		} else {
-			if edit.mode == .Password {
+			backgroundColor = theme.panel,
+			cornerRadius = clay.CornerRadiusAll(10 * g.scale),
+		},
+		) {
+			if edit.mode == .Delete_Confirm {
+				detail :=
+					len(edit.sources) == 1 ? fmt.tprintf("%s cannot be recovered.", os.base(edit.sources[0])) : fmt.tprintf("%d items cannot be recovered.", len(edit.sources))
 				if clay.UI()(
 				{
 					layout = {
 						sizing = {clay.SizingGrow(), clay.SizingFixed(g.row)},
-						childAlignment = {y = .Center},
-					},
-				},
-				) {label(fit_label(p.font, fmt.tprintf("password: %s", os.base(edit.source)), box.width - 2 * pad, middle = true), theme.text, g.font_size)}
-			}
-			path_edit_layout(b, g, p)
-		}
-		if edit.mode == .Compress {
-			if clay.UI()(
-			{layout = {sizing = {clay.SizingGrow(), clay.SizingFixed(8 * g.scale)}}},
-			) {}
-			archive_format_layout(b, g, p)
-		}
-		if clay.UI()({layout = {sizing = {clay.SizingGrow(), clay.SizingFixed(12 * g.scale)}}}) {}
-		submit := "create"
-		switch {
-		case edit.waiting != nil:
-			submit = "working…"
-		case edit.mode == .Password:
-			submit = "extract"
-		case edit.mode == .Rename:
-			submit = "rename"
-		case edit.mode == .Delete_Confirm:
-			submit = "delete"
-		}
-		confirm := edit.mode == .Delete_Confirm
-		if clay.UI()(
-		{
-			layout = {
-				sizing = {clay.SizingGrow(), clay.SizingFixed(g.row)},
-				childAlignment = {x = confirm ? .Center : .Right},
-				childGap = u16(8 * g.scale),
-			},
-		},
-		) {
-			for i in 0 ..< 2 {
-				id := clay.ID(i == 0 ? "file-dialog-cancel" : "file-dialog-submit")
-				destructive := confirm && i == 1
-				primary := !confirm && i == 1
-				base :=
-					destructive ? theme.destructive : (primary ? theme.primary : theme.inactive_selection)
-				text_color :=
-					destructive ? theme.destructive_text : (primary ? theme.primary_text : theme.text)
-				if clay.UI(id)(
-				{
-					layout = {
-						sizing = {
-							confirm ? clay.SizingGrow() : clay.SizingFixed(88 * g.scale),
-							clay.SizingGrow(),
-						},
-						padding = {bottom = button_optical_pad_bottom(p.font, g.scale)},
 						childAlignment = {x = .Center, y = .Center},
 					},
-					backgroundColor = hover_color(b, id, base),
-					cornerRadius = clay.CornerRadiusAll(6 * g.scale),
 				},
-				) {
-					label(i == 0 ? "cancel" : submit, text_color, g.font_size)
+				) {label("permanently delete?", theme.text, g.font_size)}
+				if clay.UI()(
+				{
+					layout = {
+						sizing = {clay.SizingGrow(), clay.SizingFixed(g.row)},
+						childAlignment = {x = .Center, y = .Center},
+					},
+				},
+				) {label(fit_label(p.font, detail, box.width - 2 * pad, middle = true), theme.muted, g.font_size)}
+			} else {
+				if edit.mode == .Password {
+					if clay.UI()(
+					{
+						layout = {
+							sizing = {clay.SizingGrow(), clay.SizingFixed(g.row)},
+							childAlignment = {y = .Center},
+						},
+					},
+					) {label(fit_label(p.font, fmt.tprintf("password: %s", os.base(edit.source)), box.width - 2 * pad, middle = true), theme.text, g.font_size)}
+				}
+				path_edit_layout(b, g, p)
+			}
+			if edit.mode == .Compress {
+				if clay.UI()(
+				{layout = {sizing = {clay.SizingGrow(), clay.SizingFixed(8 * g.scale)}}},
+				) {}
+				archive_format_layout(b, g, p)
+			}
+			if clay.UI()(
+			{layout = {sizing = {clay.SizingGrow(), clay.SizingFixed(12 * g.scale)}}},
+			) {}
+			submit := "create"
+			switch {
+			case edit.waiting != nil:
+				submit = "working…"
+			case edit.mode == .Password:
+				submit = "extract"
+			case edit.mode == .Rename:
+				submit = "rename"
+			case edit.mode == .Delete_Confirm:
+				submit = "delete"
+			}
+			confirm := edit.mode == .Delete_Confirm
+			if clay.UI()(
+			{
+				layout = {
+					sizing = {clay.SizingGrow(), clay.SizingFixed(g.row)},
+					childAlignment = {x = confirm ? .Center : .Right},
+					childGap = u16(8 * g.scale),
+				},
+			},
+			) {
+				for i in 0 ..< 2 {
+					id := clay.ID(i == 0 ? "file-dialog-cancel" : "file-dialog-submit")
+					destructive := confirm && i == 1
+					primary := !confirm && i == 1
+					base :=
+						destructive ? theme.destructive : (primary ? theme.primary : theme.inactive_selection)
+					text_color :=
+						destructive ? theme.destructive_text : (primary ? theme.primary_text : theme.text)
+					if clay.UI(id)(
+					{
+						layout = {
+							sizing = {
+								confirm ? clay.SizingGrow() : clay.SizingFixed(88 * g.scale),
+								clay.SizingGrow(),
+							},
+							padding = {bottom = button_optical_pad_bottom(p.font, g.scale)},
+							childAlignment = {x = .Center, y = .Center},
+						},
+						backgroundColor = hover_color(b, id, base),
+						cornerRadius = clay.CornerRadiusAll(6 * g.scale),
+					},
+					) {
+						label(i == 0 ? "cancel" : submit, text_color, g.font_size)
+					}
 				}
 			}
 		}

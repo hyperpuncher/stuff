@@ -123,9 +123,9 @@ path_edit_box :: proc(g: Geometry, mode: Edit_Mode = .Path) -> clay.BoundingBox 
 	if edit_is_dialog(mode) {
 		box := file_dialog_box(g, mode)
 		return {
-			box.x + 12 * g.scale,
-			box.y + 12 * g.scale + (mode == .Password ? g.row : 0),
-			box.width - 24 * g.scale,
+			box.x + 12 * g.scale + 1,
+			box.y + 12 * g.scale + 1 + (mode == .Password ? g.row : 0),
+			box.width - 24 * g.scale - 2,
 			g.header - g.tabs - 8 * g.scale,
 		}
 	}

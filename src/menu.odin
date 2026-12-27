@@ -5,20 +5,42 @@ import "core:math"
 import sdl "vendor:sdl3"
 
 Menu_Action :: enum {
+	Open_With,
+	Terminal,
 	Cut,
 	Copy,
 	Copy_Path,
 	Paste,
 	Rename,
 	New_Folder,
-	Terminal,
-	Open_With,
 	Compress,
 	Extract,
 	Restore,
 	Empty_Trash,
 	Trash,
 	Delete,
+}
+
+@(rodata)
+MENU_ACTION_GROUPS := [Menu_Action]int {
+	.Open_With   = 0,
+	.Terminal    = 0,
+	.Cut         = 1,
+	.Copy        = 1,
+	.Copy_Path   = 1,
+	.Paste       = 1,
+	.Rename      = 2,
+	.New_Folder  = 2,
+	.Compress    = 2,
+	.Extract     = 2,
+	.Restore     = 3,
+	.Empty_Trash = 3,
+	.Trash       = 3,
+	.Delete      = 3,
+}
+
+menu_separator_height :: proc(scale: f32) -> f32 {
+	return f32(u16(4 * scale)) * 2 + 1
 }
 MENU_ACTION_COUNT :: len([Menu_Action]bool{})
 
@@ -65,7 +87,24 @@ menu_visible :: proc(b: ^Browser, action: Menu_Action) -> bool {
 menu_rows :: proc(b: ^Browser, g: Geometry) -> int {
 	count := 0
 	for action in Menu_Action {if menu_visible(b, action) {count += 1}}
-	return min(count, max(1, int((g.height - 8 * g.scale) / g.row)))
+	return min(
+		count,
+		max(1, int((g.height - 10 * g.scale - 3 * menu_separator_height(g.scale)) / g.row)),
+	)
+}
+
+menu_separators :: proc(b: ^Browser, g: Geometry) -> int {
+	rows := menu_rows(b, g)
+	row, prev_group, seps := -1, -1, 0
+	for action in Menu_Action {
+		if !menu_visible(b, action) {continue}
+		row += 1
+		if row < b.menu.first || row >= b.menu.first + rows {continue}
+		group := MENU_ACTION_GROUPS[action]
+		if prev_group >= 0 && group != prev_group {seps += 1}
+		prev_group = group
+	}
+	return seps
 }
 
 menu_reveal :: proc(b: ^Browser, g: Geometry) {
@@ -82,7 +121,12 @@ menu_reveal :: proc(b: ^Browser, g: Geometry) {
 
 menu_box :: proc(b: ^Browser, g: Geometry) -> clay.BoundingBox {
 	menu := b.menu
-	width, height := menu.width, f32(menu_rows(b, g)) * g.row + 8 * g.scale
+	width := menu.width + 2
+	height :=
+		f32(menu_rows(b, g)) * g.row +
+		f32(menu_separators(b, g)) * menu_separator_height(g.scale) +
+		f32(u16(4 * g.scale)) * 2 +
+		2
 	margin := 24 * g.scale
 	vertical_margin := min(margin, max(0, (g.height - height) / 2))
 	return {
@@ -115,15 +159,21 @@ menu_enabled :: proc(b: ^Browser, action: Menu_Action) -> bool {
 
 menu_action_at :: proc(b: ^Browser, g: Geometry, x, y: f32) -> int {
 	box := menu_box(b, g)
-	inner := box
-	inner.y += 4 * g.scale
-	inner.height -= 8 * g.scale
-	if !box_contains(inner, x, y) {return -1}
-	row := b.menu.first + int((y - inner.y) / g.row)
+	pad := f32(u16(4 * g.scale)) + 1
+	if x < box.x + pad || x >= box.x + box.width - pad {return -1}
+	rows := menu_rows(b, g)
+	sep_h := menu_separator_height(g.scale)
+	cursor_y := box.y + pad
+	row, prev_group := -1, -1
 	for action in Menu_Action {
 		if !menu_visible(b, action) {continue}
-		if row == 0 {return int(action)}
-		row -= 1
+		row += 1
+		if row < b.menu.first || row >= b.menu.first + rows {continue}
+		group := MENU_ACTION_GROUPS[action]
+		if prev_group >= 0 && group != prev_group {cursor_y += sep_h}
+		prev_group = group
+		if y >= cursor_y && y < cursor_y + g.row {return int(action)}
+		cursor_y += g.row
 	}
 	return -1
 }
@@ -365,7 +415,7 @@ MENU_ACTION_NAMES := [Menu_Action]string {
 MENU_ACTION_ICONS := [Menu_Action]Icon {
 	.Cut         = .Cut,
 	.Copy        = .CopyPath,
-	.Copy_Path   = .CopyPath,
+	.Copy_Path   = .Link,
 	.Paste       = .Paste,
 	.Rename      = .Rename,
 	.New_Folder  = .NewFolder,
@@ -396,47 +446,85 @@ menu_layout :: proc(b: ^Browser, g: Geometry, p: ^Painter) {
 	{
 		layout = {
 			sizing = {clay.SizingFixed(box.width), clay.SizingFixed(box.height)},
-			padding = clay.PaddingAll(u16(4 * g.scale)),
-			layoutDirection = .TopToBottom,
+			padding = clay.PaddingAll(1),
 		},
 		floating = {attachTo = .Root, offset = {box.x, box.y}, zIndex = 5},
-		backgroundColor = theme.panel,
-		cornerRadius = clay.CornerRadiusAll(8 * g.scale),
+		backgroundColor = theme.border,
+		cornerRadius = clay.CornerRadiusAll(8 * g.scale + 1),
 	},
 	) {
-		rows := menu_rows(b, g)
-		row := -1
-		for name, action in MENU_ACTION_NAMES {
-			if !menu_visible(b, action) {continue}
-			row += 1
-			if row < b.menu.first || row >= b.menu.first + rows {continue}
-			id := clay.ID("menu-item", u32(action))
-			enabled := menu_enabled(b, action)
-			background: clay.Color
-			if enabled {
-				if b.pressed == id.id && b.hovered == id.id {
-					background = theme.pressed
-				} else if (b.pressed == 0 && b.hovered == id.id) ||
-				   b.menu.selected == int(action) {
-					background = theme.hover
-				}
-			}
-			if clay.UI(id)(
-			{
-				layout = {
-					sizing = {clay.SizingGrow(), clay.SizingFixed(g.row)},
-					padding = {left = u16(12 * g.scale), right = u16(12 * g.scale)},
-					childGap = u16(10 * g.scale),
-					childAlignment = {y = .Center},
-				},
-				backgroundColor = background,
-				cornerRadius = clay.CornerRadiusAll(4 * g.scale),
+		if clay.UI()(
+		{
+			layout = {
+				sizing = {clay.SizingGrow(), clay.SizingGrow()},
+				padding = clay.PaddingAll(u16(4 * g.scale)),
+				layoutDirection = .TopToBottom,
 			},
-			) {
-				icon_element(p, MENU_ACTION_ICONS[action], g.scale)
-				text_color :=
-					!enabled ? theme.muted : (action == .Delete ? theme.destructive_hover : theme.text)
-				label(name, text_color, g.font_size)
+			backgroundColor = theme.panel,
+			cornerRadius = clay.CornerRadiusAll(8 * g.scale),
+		},
+		) {
+			rows := menu_rows(b, g)
+			row, prev_group := -1, -1
+			for name, action in MENU_ACTION_NAMES {
+				if !menu_visible(b, action) {continue}
+				row += 1
+				if row < b.menu.first || row >= b.menu.first + rows {continue}
+				group := MENU_ACTION_GROUPS[action]
+				if prev_group >= 0 && group != prev_group {
+					if clay.UI()(
+					{
+						layout = {
+							sizing = {
+								clay.SizingGrow(),
+								clay.SizingFixed(menu_separator_height(g.scale)),
+							},
+							padding = {
+								left = u16(8 * g.scale),
+								right = u16(8 * g.scale),
+								top = u16(4 * g.scale),
+								bottom = u16(4 * g.scale),
+							},
+						},
+					},
+					) {
+						if clay.UI()(
+						{
+							layout = {sizing = {clay.SizingGrow(), clay.SizingFixed(1)}},
+							backgroundColor = theme.border,
+						},
+						) {}
+					}
+				}
+				prev_group = group
+				id := clay.ID("menu-item", u32(action))
+				enabled := menu_enabled(b, action)
+				background: clay.Color
+				if enabled {
+					if b.pressed == id.id && b.hovered == id.id {
+						background = theme.pressed
+					} else if (b.pressed == 0 && b.hovered == id.id) ||
+					   b.menu.selected == int(action) {
+						background = theme.hover
+					}
+				}
+				if clay.UI(id)(
+				{
+					layout = {
+						sizing = {clay.SizingGrow(), clay.SizingFixed(g.row)},
+						padding = {left = u16(12 * g.scale), right = u16(12 * g.scale)},
+						childGap = u16(10 * g.scale),
+						childAlignment = {y = .Center},
+					},
+					backgroundColor = background,
+					cornerRadius = clay.CornerRadiusAll(4 * g.scale),
+				},
+				) {
+					icon_element(p, MENU_ACTION_ICONS[action], g.scale)
+					text_color :=
+						!enabled ? theme.muted : (action == .Delete ? theme.destructive_hover : theme.text)
+					label(name, text_color, g.font_size)
+				}
 			}
 		}
 	}

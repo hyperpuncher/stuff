@@ -4,7 +4,7 @@ import clay "../vendor/clay"
 import sdl "vendor:sdl3"
 
 Theme :: struct {
-	background, panel, text, muted:                               clay.Color,
+	background, panel, border, text, muted:                       clay.Color,
 	selected, inactive_selection, hover, hover_selected, pressed: clay.Color,
 	primary, primary_hover, primary_pressed, primary_text:        clay.Color,
 	destructive, destructive_hover, destructive_pressed:          clay.Color,
@@ -14,6 +14,7 @@ Theme :: struct {
 DARK_THEME :: Theme {
 	background          = {20, 20, 20, 255},
 	panel               = {28, 28, 28, 255},
+	border              = {48, 48, 48, 255},
 	text                = {224, 224, 224, 255},
 	muted               = {150, 150, 150, 255},
 	selected            = {52, 52, 52, 255},
@@ -34,6 +35,7 @@ DARK_THEME :: Theme {
 LIGHT_THEME :: Theme {
 	background          = {248, 248, 248, 255},
 	panel               = {240, 240, 240, 255},
+	border              = {218, 218, 218, 255},
 	text                = {32, 32, 32, 255},
 	muted               = {88, 88, 88, 255},
 	selected            = {220, 220, 220, 255},
