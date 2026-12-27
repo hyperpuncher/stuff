@@ -74,6 +74,7 @@ web:
 	mkdir -p build/web
 	odin build src -target:wasi_wasm32 -o:speed -out:build/web/stuff.wasm -define:SDL3_WASM_LIB=sdl3 -define:SDL3_TTF_WASM_LIB=sdl3
 	cp -r web/index.html web/stuff.js web/demo build/web/
+	cp assets/stuff.svg build/web/demo/stuff.svg
 
 # serve the browser demo on http://localhost:8099.
 [group('web')]
