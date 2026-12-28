@@ -107,10 +107,15 @@ grid_rows :: proc(b: ^Browser, g: Geometry, p: ^Painter) {
 					{
 						layout = {
 							sizing = {clay.SizingGrow(), clay.SizingGrow()},
-							padding = clay.PaddingAll(u16(4 * g.scale)),
+							padding = {
+								left = u16(4 * g.scale),
+								right = u16(4 * g.scale),
+								top = u16(8 * g.scale),
+								bottom = u16(4 * g.scale),
+							},
 							childGap = u16(4 * g.scale),
 							layoutDirection = .TopToBottom,
-							childAlignment = {x = .Center, y = .Center},
+							childAlignment = {x = .Center, y = .Top},
 						},
 						backgroundColor = hover_color(b, clay.ID("row", u32(source)), color),
 						cornerRadius = clay.CornerRadiusAll(6 * g.scale),
