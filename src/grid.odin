@@ -171,6 +171,18 @@ preview_supported :: proc(entry: os.File_Info) -> bool {
 	return false
 }
 
-// Bitmaps that stb decodes, plus .svg that SDL_image rasterizes.
+// Image formats supported by SDL_image.
 @(rodata)
-PREVIEW_EXTENSIONS := [?]string{".png", ".jpg", ".jpeg", ".gif", ".bmp", ".svg"}
+PREVIEW_EXTENSIONS := [?]string {
+	".png",
+	".jpg",
+	".jpeg",
+	".webp",
+	".avif",
+	".gif",
+	".bmp",
+	".tif",
+	".tiff",
+	".qoi",
+	".svg",
+}
